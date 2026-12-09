@@ -187,8 +187,8 @@ func newCompositePoolMessagesHarness(t *testing.T, accounts []*service.Account) 
 	)
 
 	openAIGatewayService := service.NewOpenAIGatewayService(
-		nil,
-		usageRepo, // usageLogRepo：委派链结果按 OpenAI 计费链入账
+		newTurnAdmissionAccountRepo(accounts...), // 委派链发送前的最新账号准入读取
+		nil, usageRepo,                           // usageLogRepo：委派链结果按 OpenAI 计费链入账
 		nil, nil, nil, nil, nil,
 		cfg,
 		nil, nil,

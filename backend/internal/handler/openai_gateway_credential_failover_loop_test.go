@@ -60,6 +60,12 @@ func (r *grokCredentialHandlerRepo) ListSchedulableUngroupedByPlatform(ctx conte
 	return r.ListSchedulableByPlatform(ctx, platform)
 }
 
+// GetOpenAITurnAdmission serves the fork's fail-closed pre-send turn admission.
+func (r *grokCredentialHandlerRepo) GetOpenAITurnAdmission(ctx context.Context, id int64) (*service.Account, *service.Account, error) {
+	account, err := r.GetByID(ctx, id)
+	return account, nil, err
+}
+
 func (r *grokCredentialHandlerRepo) GetByID(_ context.Context, id int64) (*service.Account, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

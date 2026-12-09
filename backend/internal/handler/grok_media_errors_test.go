@@ -176,6 +176,11 @@ func (*grokMediaValidationSettingsRepo) SetMultiple(context.Context, map[string]
 	return nil
 }
 
+// GetMultiple backs the fork's pre-write comparison of Codex ticket settings.
+func (*grokMediaValidationSettingsRepo) GetMultiple(context.Context, []string) (map[string]string, error) {
+	return map[string]string{}, nil
+}
+
 func enableGrokMediaValidationTestScheduler(t *testing.T) {
 	t.Helper()
 	settings := service.NewSettingService(&grokMediaValidationSettingsRepo{}, nil)

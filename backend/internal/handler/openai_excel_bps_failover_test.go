@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -211,7 +212,9 @@ func TestOpenAIResponsesExcelBPS429OnEveryAccountReturnsRateLimit(t *testing.T) 
 		{name: "stream request", retryAfter: "30", wantRetryAfter: "30", stream: true},
 		{name: "load-aware scheduling", retryAfter: "30", wantRetryAfter: "30", loadBatch: true},
 		{name: "invalid retry after", retryAfter: "soon"},
-		{name: "retry after beyond a week", retryAfter: "999999"},
+		// Upstream's applyRateLimitRetryAfter clamps an oversized hint to the
+		// downstream maximum instead of dropping it.
+		{name: "retry after beyond a week", retryAfter: "999999", wantRetryAfter: strconv.Itoa(service.DownstreamRetryAfterMaxSeconds(nil))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			upstream := &excelBPSFailoverUpstream{answer: func(int) *http.Response { return excelBPS429(tc.retryAfter) }}

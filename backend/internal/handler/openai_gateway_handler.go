@@ -4857,8 +4857,12 @@ func (h *OpenAIGatewayHandler) handleFailoverExhausted(c *gin.Context, failoverE
 	}
 	applyRateLimitRetryAfter(c, failoverErr, h.cfg)
 	// Local BPS image admission rejection: nothing reached the upstream, so
-	// keep the fixed code and message of the image relay limit.
+	// keep the fixed code and message of the image relay limit, plus the
+	// locally generated Retry-After hint (not an upstream rate-limit header).
 	if failoverErr.IsExcelBPSImageAdmissionRejection() {
+		if retryAfter := failoverErr.ResponseHeaders.Get("Retry-After"); retryAfter != "" {
+			c.Header("Retry-After", retryAfter)
+		}
 		errType := "server_error"
 		if failoverErr.ClientStatusCode == http.StatusRequestEntityTooLarge {
 			errType = "invalid_request_error"

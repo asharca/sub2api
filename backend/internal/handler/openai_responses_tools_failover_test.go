@@ -161,7 +161,7 @@ func newSolToolsFailoverHandler(t *testing.T, accounts []service.Account, upstre
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	repo := &grokCredentialHandlerRepo{accounts: accounts}
 	gateway := service.NewOpenAIGatewayService(
-		repo, nil, nil, nil, nil, nil, nil, cfg,
+		repo, nil, nil, nil, nil, nil, nil, nil, cfg,
 		nil, nil, nil, nil, nil, upstream, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
 	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
@@ -169,7 +169,7 @@ func newSolToolsFailoverHandler(t *testing.T, accounts []service.Account, upstre
 	h := NewOpenAIGatewayHandler(
 		gateway, service.NewConcurrencyService(nil), billing,
 		service.NewAPIKeyService(nil, nil, nil, nil, nil, nil, cfg),
-		nil, nil, nil, nil, cfg,
+		nil, nil, nil, nil, nil, cfg,
 	)
 	h.maxAccountSwitches = 10
 	return h, repo

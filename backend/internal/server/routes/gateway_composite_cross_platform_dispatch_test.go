@@ -174,6 +174,13 @@ func (r *compositeDispatchAccountRepo) GetByID(_ context.Context, id int64) (*se
 	return nil, nil
 }
 
+// GetOpenAITurnAdmission serves the fork's fail-closed pre-send turn admission
+// (production services require the authoritative latest-account read).
+func (r *compositeDispatchAccountRepo) GetOpenAITurnAdmission(ctx context.Context, id int64) (*service.Account, *service.Account, error) {
+	account, err := r.GetByID(ctx, id)
+	return account, nil, err
+}
+
 func (r *compositeDispatchAccountRepo) GetByIDs(_ context.Context, ids []int64) ([]*service.Account, error) {
 	out := make([]*service.Account, 0, len(ids))
 	for _, id := range ids {
@@ -451,7 +458,7 @@ func TestCompositeAmbiguousModelChatCompletionsForwardedViaOpenAIGatewayUpstream
 		compositeResolver, nil, nil,
 	)
 	openAIGateway := service.NewOpenAIGatewayService(
-		repo, nil, nil, nil, nil, nil, nil, cfg, nil, nil,
+		repo, nil, nil, nil, nil, nil, nil, nil, cfg, nil, nil,
 		billingService, nil, billingCache, upstream, deferred,
 		nil, nil, nil, nil, nil, nil, nil,
 	)
@@ -459,12 +466,12 @@ func TestCompositeAmbiguousModelChatCompletionsForwardedViaOpenAIGatewayUpstream
 	handlers := &handler.Handlers{
 		Gateway: handler.NewGatewayHandler(
 			genericGateway, nil, nil, nil, nil,
-			concurrencyService, billingCache, nil, nil, nil, nil, nil, nil,
+			concurrencyService, billingCache, nil, nil, nil, nil, nil, nil, nil,
 			cfg, nil,
 		),
 		OpenAIGateway: handler.NewOpenAIGatewayHandler(
 			openAIGateway, concurrencyService, billingCache, &service.APIKeyService{},
-			nil, nil, nil, nil, cfg,
+			nil, nil, nil, nil, nil, cfg,
 		),
 		AsyncImage: handler.NewAsyncImageHandler(nil, nil),
 	}

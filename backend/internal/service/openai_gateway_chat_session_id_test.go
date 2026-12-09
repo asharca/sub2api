@@ -58,6 +58,12 @@ func openAIChatSessionClientHeader(pairs ...string) http.Header {
 
 func TestOpenAIChatSessionIDHeaderDisabledKeepsHeaders(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	// The fork rewrites every OpenAI API-key account to the canonical Codex
+	// identity (User-Agent/Originator/Version) when enforcement is on. This test
+	// covers only the session-ID opt-in, so pin enforcement off for its scope.
+	previousEnforcement := codexIdentityEnforcement.Load()
+	SetCodexIdentityEnforcementEnabled(false)
+	t.Cleanup(func() { SetCodexIdentityEnforcementEnabled(previousEnforcement) })
 
 	oauth := selfHostedRawChatCompletionsTestAccount(map[string]any{OpenAIChatSessionIDExtraKey: true})
 	oauth.Type = AccountTypeOAuth

@@ -78,7 +78,8 @@ var normalizeStreamIDs = regexp.MustCompile(`("item_[0-9a-f]+"|"created_at":[0-9
 
 func TestResponsesChatFallback_OllamaDeepSeek_ReasoningAliasStreaming(t *testing.T) {
 	account := ollamaUpstreamTestAccount(PlatformDeepseek, 602)
-	body := []byte(`{"model":"deepseek-v4-flash","input":"hello","max_output_tokens":1000,"stream":true}`)
+	// The fork only emits reasoning summaries when the client asks for them.
+	body := []byte(`{"model":"deepseek-v4-flash","input":"hello","max_output_tokens":1000,"stream":true,"reasoning":{"summary":"auto"}}`)
 
 	run := func(reasoningField string) string {
 		upstreamBody := strings.Join([]string{
@@ -116,7 +117,8 @@ func TestResponsesChatFallback_OllamaDeepSeek_ReasoningAliasStreaming(t *testing
 
 func TestResponsesChatFallback_OllamaDeepSeek_ThinkingAliasNonStreaming(t *testing.T) {
 	account := ollamaUpstreamTestAccount(PlatformDeepseek, 603)
-	body := []byte(`{"model":"deepseek-v4-flash","input":"hello","max_output_tokens":1000,"stream":false}`)
+	// The fork only emits reasoning summaries when the client asks for them.
+	body := []byte(`{"model":"deepseek-v4-flash","input":"hello","max_output_tokens":1000,"stream":false,"reasoning":{"summary":"auto"}}`)
 	upstreamJSON := `{"id":"chatcmpl_ollama","object":"chat.completion","model":"deepseek-v4-flash","choices":[{"index":0,"message":{"role":"assistant","thinking":"abc","content":"final answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":5,"total_tokens":8}}`
 	rec, _ := runOllamaResponsesChatFallback(t, account, body, upstreamJSON, false)
 	require.Equal(t, "reasoning", gjson.Get(rec.Body.String(), "output.0.type").String())
