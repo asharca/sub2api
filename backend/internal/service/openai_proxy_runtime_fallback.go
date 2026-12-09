@@ -28,15 +28,16 @@ type runtimeProxyEgress struct {
 // Resolving a new chain from each failed backup would reset that budget and
 // could resend to an earlier failed or quarantined endpoint.
 type runtimeProxyFallbackChain struct {
-	current *Proxy
-	visited map[int64]bool
-	urls    map[string]bool
-	hops    int
+	current   *Proxy
+	accountID int64 // stream-circuit entries are scoped per account+proxy
+	visited   map[int64]bool
+	urls      map[string]bool
+	hops      int
 }
 
-func newRuntimeProxyFallbackChain(primary *Proxy) *runtimeProxyFallbackChain {
+func newRuntimeProxyFallbackChain(primary *Proxy, accountID int64) *runtimeProxyFallbackChain {
 	chain := &runtimeProxyFallbackChain{
-		current: primary, visited: make(map[int64]bool), urls: make(map[string]bool),
+		current: primary, accountID: accountID, visited: make(map[int64]bool), urls: make(map[string]bool),
 	}
 	if primary != nil {
 		chain.visited[primary.ID] = true
@@ -70,7 +71,7 @@ func (chain *runtimeProxyFallbackChain) next(ctx context.Context, s *OpenAIGatew
 			chain.urls[url] = true
 			now := time.Now()
 			if !duplicate && p.IsActive() && !p.IsExpired(now) &&
-				!s.getOpenAIProxyStreamCircuit().isBlocked(p.ID, now) {
+				!s.getOpenAIProxyStreamCircuit().isBlocked(openAIProxyStreamCircuitKey{accountID: chain.accountID, proxyID: p.ID}, now) {
 				return runtimeProxyEgress{url: url,
 					proxyID: p.ID, proxyName: p.Name}, true
 			}
@@ -100,7 +101,7 @@ func (s *OpenAIGatewayService) resolveRuntimeProxyFallback(ctx context.Context, 
 	if account == nil || account.Proxy == nil {
 		return runtimeProxyEgress{}, false
 	}
-	return newRuntimeProxyFallbackChain(account.Proxy).next(ctx, s)
+	return newRuntimeProxyFallbackChain(account.Proxy, account.ID).next(ctx, s)
 }
 
 // Preserve errors.Is/As and the original message, while attributing failures
@@ -152,6 +153,12 @@ func (s *OpenAIGatewayService) doOpenAIProxyAttempt(req *http.Request, account *
 			return markOpenAIResponseEgress(resp, req, target.proxyID), err
 		}
 	}
+	// Compress only what goes over the wire, after every step that reads or
+	// rewrites the body (including plugins) has run. Each egress attempt works on
+	// its own request clone, so a retry re-derives the encoding from the raw body.
+	if err = applyCodexRequestCompression(req, account); err != nil {
+		return nil, err
+	}
 	resp, err = s.httpUpstream.Do(req, target.url, account.ID, account.Concurrency)
 	return markOpenAIResponseEgress(resp, req, target.proxyID), err
 }
@@ -173,12 +180,12 @@ func (s *OpenAIGatewayService) doUpstreamWithProxyFallback(ctx context.Context, 
 		(account.Proxy.FallbackMode != FallbackModeDirect && account.Proxy.FallbackMode != FallbackModeProxy) {
 		return s.doOpenAIProxyAttempt(req, account, primary)
 	}
-	chain := newRuntimeProxyFallbackChain(account.Proxy)
+	chain := newRuntimeProxyFallbackChain(account.Proxy, account.ID)
 	target := primary
 	// A new request can select an authorized alternative before sending any
 	// bytes. This is not a replay and also works for non-rewindable bodies.
 	if account.Platform == PlatformOpenAI && primary.proxyID > 0 &&
-		s.getOpenAIProxyStreamCircuit().isBlocked(primary.proxyID, time.Now()) {
+		s.getOpenAIProxyStreamCircuit().isBlocked(openAIProxyStreamCircuitKey{accountID: account.ID, proxyID: primary.proxyID}, time.Now()) {
 		if fallback, ok := chain.next(ctx, s); ok {
 			target = fallback
 			logger.L().With(zap.String("component", "service.openai_gateway")).Warn(
@@ -195,7 +202,7 @@ func (s *OpenAIGatewayService) doUpstreamWithProxyFallback(ctx context.Context, 
 		resp, err, unsent := s.doOpenAIProxyAttemptWithTrace(attemptReq, account, target)
 		if err == nil || resp != nil || !unsent || target.proxyID == 0 ||
 			ctx.Err() != nil || req.Context().Err() != nil || req.GetBody == nil ||
-			!classifyUpstreamTransportError(err).Persistent {
+			classifyUpstreamTransportError(err) == upstreamTransportTransient {
 			return resp, err
 		}
 		// A plugin may report having sent a request even when it did not emit
