@@ -72,6 +72,10 @@ type User struct {
 	// 即该 API Key 所属用户在 Key 分组内不能使用的模型。字段不持久化到 users 表。
 	UserGroupDeniedModels []string
 
+	// UserAccessWindows 来自 auth cache snapshot 的用户启用中时段访问控制规则。
+	// 字段不持久化到 users 表。
+	UserAccessWindows []UserAccessWindow
+
 	APIKeys       []APIKey
 	Subscriptions []UserSubscription
 }

@@ -306,6 +306,7 @@ type APIKeyService struct {
 	groupRepo                 GroupRepository
 	userSubRepo               UserSubscriptionRepository
 	userGroupRateRepo         UserGroupRateRepository
+	userAccessWindowRepo      UserAccessWindowRepository
 	cache                     APIKeyCache
 	rateLimitCacheInvalid     RateLimitCacheInvalidator // optional: invalidate Redis rate limit cache
 	concurrencyService        *ConcurrencyService
@@ -385,6 +386,11 @@ func (s *APIKeyService) SetRateLimitCacheInvalidator(inv RateLimitCacheInvalidat
 
 func (s *APIKeyService) SetConcurrencyService(concurrencyService *ConcurrencyService) {
 	s.concurrencyService = concurrencyService
+}
+
+// SetUserAccessWindowRepository sets the repository used to load enabled user access windows during auth.
+func (s *APIKeyService) SetUserAccessWindowRepository(repo UserAccessWindowRepository) {
+	s.userAccessWindowRepo = repo
 }
 
 func (s *APIKeyService) compileAPIKeyIPRules(apiKey *APIKey) {
@@ -856,6 +862,9 @@ func (s *APIKeyService) GetByKeyUncached(ctx context.Context, key string) (*APIK
 	apiKey.Key = key
 	if err := s.loadUserGroupDeniedModels(ctx, apiKey); err != nil {
 		return nil, fmt.Errorf("get api key: load user group denied models: %w", err)
+	}
+	if err := s.loadUserAccessWindows(ctx, apiKey); err != nil {
+		return nil, fmt.Errorf("get api key: load user access windows: %w", err)
 	}
 	s.compileAPIKeyIPRules(apiKey)
 	return apiKey, nil

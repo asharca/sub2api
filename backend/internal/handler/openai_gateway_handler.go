@@ -3470,6 +3470,13 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, fmt.Sprintf("Model %q is not available for your account in this group", denied))
 		return
 	}
+	// 用户级时段访问控制：首帧校验客户端模型，不在允许时段内即关闭连接。
+	if msg, deniedByWindow := service.CheckUserAccessWindows(apiKey, firstFrameModels, time.Now()); deniedByWindow {
+		service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalPolicyDenied)
+		middleware2.MarkIngressRejected(c, middleware2.IngressRejectAccessWindow)
+		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, msg)
+		return
+	}
 	// 帧内重复字段（model、service_tier、reasoning.effort 等，含大小写变体与
 	// 嵌套对象）会让计费/策略读到的首个值与上游实际绑定的值分叉；取值相同也不
 	// 放行，因为网关的 sjson 改写只动首个（GHSA-p3r4-jcm3-2hph）。与 HTTP 入口
@@ -4189,6 +4196,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 						service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalModelConfiguration)
 						middleware2.MarkIngressRejected(c, middleware2.IngressRejectModelNotAllowed)
 						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, fmt.Sprintf("Model %q is not available for this group", blocked), nil)
+					}
+					if msg, deniedByWindow := service.CheckUserAccessWindows(apiKey, turnQueuePermissions.Models, time.Now()); deniedByWindow {
+						service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalPolicyDenied)
+						middleware2.MarkIngressRejected(c, middleware2.IngressRejectAccessWindow)
+						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, msg, nil)
 					}
 				}
 				if denied := service.FirstUserGroupDeniedModel(apiKey.DeniedModelsInGroup(), turnQueuePermissions.Models); denied != "" {

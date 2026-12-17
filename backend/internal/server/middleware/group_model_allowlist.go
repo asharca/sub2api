@@ -5,6 +5,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requesttiming"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/httputil"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/requestmodel"
@@ -13,7 +14,49 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// GroupModelAllowlist 是分组级模型白名单准入中间件，同时执行用户在分组内的禁用模型。
+// userAccessWindowNow 可在测试中替换，用于确定性地验证时段访问控制。
+var userAccessWindowNow = time.Now
+
+func rejectAccessWindow(c *gin.Context, message string) {
+	service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalPolicyDenied)
+	MarkIngressRejected(c, IngressRejectAccessWindow)
+	groupModelAllowlistErrorWriter(c)(c, http.StatusForbidden, message)
+	c.Abort()
+}
+
+// isAccessWindowExemptRoute 跳过只读元数据查询、任务状态轮询与清理类请求，
+// 避免在非允许时段阻止客户端拉取模型列表或下载/查询已提交任务结果。
+// 实时语音/Live/Responses WebSocket 握手请求虽为 GET，仍须受时段规则约束。
+func isAccessWindowExemptRoute(c *gin.Context) bool {
+	if c == nil || c.Request == nil {
+		return true
+	}
+	if isResponsesWebSocketRoute(c) {
+		return false
+	}
+	path := c.FullPath()
+	if path == "" && c.Request.URL != nil {
+		path = c.Request.URL.Path
+	}
+	switch c.Request.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		switch path {
+		case "/v1/realtime", "/realtime", "/v1/live/:call_id", "/backend-api/codex/:call_id":
+			return false
+		}
+		if c.FullPath() == "" && (strings.HasPrefix(path, "/v1/live/") || (strings.HasPrefix(path, "/backend-api/codex/") && path != "/backend-api/codex/models")) {
+			return false
+		}
+		return true
+	case http.MethodDelete:
+		return true
+	case http.MethodPost:
+		return path == "/v1/images/batches/:id/cancel"
+	}
+	return false
+}
+
+// GroupModelAllowlist 是分组级模型白名单准入中间件，同时执行用户在分组内的禁用模型与用户级时段访问控制。
 //
 // 挂载位置：每条网关链的 apiKeyAuth 之后、compositeTarget 之前——
 // 保证校验发生在合成路由改写与调度之前，且只看客户端书写的公开模型名。
@@ -42,11 +85,12 @@ func GroupModelAllowlist() gin.HandlerFunc {
 		}
 		allowlistEnabled := apiKey.Group != nil && apiKey.Group.ModelAllowlistEnabled()
 		deniedModels := apiKey.DeniedModelsInGroup()
+		accessWindows := apiKey.AccessWindows()
 		// A queued key must keep its client-written model candidates so a
 		// revalidation can apply an allowlist that was enabled while it waited,
 		// even though no allowlist gated the initial admission.
-		captureForQueue := apiKey.ConcurrencyLimit > 0 && apiKey.Group != nil
-		if !allowlistEnabled && len(deniedModels) == 0 && !captureForQueue {
+		captureForQueue := apiKey.ConcurrencyLimit > 0 && (apiKey.Group != nil || len(accessWindows) > 0)
+		if !allowlistEnabled && len(deniedModels) == 0 && len(accessWindows) == 0 && !captureForQueue {
 			done()
 			c.Next()
 			return
@@ -58,6 +102,12 @@ func GroupModelAllowlist() gin.HandlerFunc {
 		}
 
 		if isResponsesWebSocketRoute(c) {
+			if len(accessWindows) > 0 {
+				if msg, blocked := service.CheckUserAccessWindows(apiKey, nil, userAccessWindowNow()); blocked {
+					rejectAccessWindow(c, msg)
+					return
+				}
+			}
 			// Responses WS 长连接由 ResponsesWebSocket 校验首帧与每个 response.create。
 			done()
 			c.Next()
@@ -100,6 +150,12 @@ func GroupModelAllowlist() gin.HandlerFunc {
 		message := fmt.Sprintf("Model %q is not available for this group", blocked)
 		if blocked == "" {
 			if blocked = service.FirstUserGroupDeniedModel(deniedModels, models); blocked == "" {
+				if len(accessWindows) > 0 && !isAccessWindowExemptRoute(c) {
+					if msg, deniedByWindow := service.CheckUserAccessWindows(apiKey, models, userAccessWindowNow()); deniedByWindow {
+						rejectAccessWindow(c, msg)
+						return
+					}
+				}
 				done()
 				c.Next()
 				return
