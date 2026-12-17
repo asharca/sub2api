@@ -431,6 +431,60 @@ export async function resetPlatformQuotaWindow(
   return data
 }
 
+export interface UserAccessWindow {
+  id: number
+  user_id: number
+  group_id: number | null
+  models: string[]
+  weekdays: number[]
+  start_time: string
+  end_time: string
+  timezone: string
+  enabled: boolean
+  notes: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface UserAccessWindowInput {
+  group_id: number | null
+  models: string[]
+  weekdays: number[]
+  start_time: string
+  end_time: string
+  timezone: string
+  enabled: boolean
+  notes: string
+}
+
+export interface UserAccessWindowsResponse {
+  access_windows: UserAccessWindow[]
+}
+
+/**
+ * Get user's recurring time-window access control rules
+ */
+export async function getAccessWindows(id: number): Promise<UserAccessWindowsResponse> {
+  const { data } = await apiClient.get<UserAccessWindowsResponse>(
+    `/admin/users/${id}/access-windows`
+  )
+  return data
+}
+
+/**
+ * Replace user's recurring time-window access control rules (full replace)
+ */
+export async function updateAccessWindows(
+  id: number,
+  accessWindows: UserAccessWindowInput[]
+): Promise<UserAccessWindowsResponse> {
+  const { data } = await apiClient.put<UserAccessWindowsResponse>(
+    `/admin/users/${id}/access-windows`,
+    { access_windows: accessWindows }
+  )
+  return data
+}
+
 export const usersAPI = {
   list,
   getById,
@@ -451,6 +505,8 @@ export const usersAPI = {
   getPlatformQuotas,
   updatePlatformQuotas,
   resetPlatformQuotaWindow,
+  getAccessWindows,
+  updateAccessWindows,
 }
 
 export default usersAPI

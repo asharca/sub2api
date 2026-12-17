@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 29 // v29: combine fork auth fields and upstream force_openai_ultrafast
+const apiKeyAuthSnapshotVersion = 30 // v30: add user_access_windows to auth snapshot
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -286,6 +286,10 @@ func (s *APIKeyService) loadAuthCacheEntry(ctx context.Context, key, cacheKey st
 	if err := s.loadUserGroupDeniedModels(ctx, apiKey); err != nil {
 		return nil, fmt.Errorf("get api key: load user group denied models: %w", err)
 	}
+	// 时段访问控制同属准入限制：查询失败不能当作「无限制」放行，也不能写入缓存。
+	if err := s.loadUserAccessWindows(ctx, apiKey); err != nil {
+		return nil, fmt.Errorf("get api key: load user access windows: %w", err)
+	}
 	snapshot := s.snapshotFromAPIKey(ctx, apiKey)
 	if snapshot == nil {
 		return nil, fmt.Errorf("get api key: %w", ErrAPIKeyNotFound)
@@ -305,6 +309,20 @@ func (s *APIKeyService) loadUserGroupDeniedModels(ctx context.Context, apiKey *A
 		return err
 	}
 	apiKey.User.UserGroupDeniedModels = denied
+	return nil
+}
+
+// loadUserAccessWindows 把用户启用中的时段访问规则填到 apiKey.User 上，随认证快照一起缓存。
+// 与禁用模型不同，即使 API Key 未绑定分组也需要加载，以便跨分组规则生效。
+func (s *APIKeyService) loadUserAccessWindows(ctx context.Context, apiKey *APIKey) error {
+	if apiKey == nil || apiKey.User == nil || apiKey.UserID <= 0 || s.userAccessWindowRepo == nil {
+		return nil
+	}
+	windows, err := s.userAccessWindowRepo.ListEnabledByUserID(ctx, apiKey.UserID)
+	if err != nil {
+		return err
+	}
+	apiKey.User.UserAccessWindows = windows
 	return nil
 }
 
@@ -385,6 +403,7 @@ func (s *APIKeyService) snapshotFromAPIKey(ctx context.Context, apiKey *APIKey) 
 			TotalRecharged:             apiKey.User.TotalRecharged,
 			RPMLimit:                   apiKey.User.RPMLimit,
 			UserGroupDeniedModels:      apiKey.User.UserGroupDeniedModels,
+			UserAccessWindows:          apiKey.User.UserAccessWindows,
 		},
 	}
 
@@ -502,6 +521,7 @@ func (s *APIKeyService) snapshotToAPIKey(key string, snapshot *APIKeyAuthSnapsho
 			RPMLimit:                    snapshot.User.RPMLimit,
 			UserGroupRPMOverride:        snapshot.User.UserGroupRPMOverride,
 			UserGroupDeniedModels:       snapshot.User.UserGroupDeniedModels,
+			UserAccessWindows:           snapshot.User.UserAccessWindows,
 			UserGroupRPMOverrideGroupID: snapshot.User.UserGroupRPMOverrideGroupID,
 		},
 	}

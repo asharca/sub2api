@@ -133,6 +133,9 @@ func newAPIKeyAuthRevalidator(lookup func(context.Context, string) (*service.API
 		if denied := service.FirstUserGroupDeniedModel(latest.DeniedModelsInGroup(), permissions.Models); denied != "" {
 			return 0, service.NewAPIKeyQueueAuthRejected(infraerrors.NotFound("MODEL_NOT_ALLOWED", fmt.Sprintf("Model %q is not available for your account in this group", denied)))
 		}
+		if msg, deniedByWindow := service.CheckUserAccessWindows(latest, permissions.Models, userAccessWindowNow()); deniedByWindow {
+			return 0, service.NewAPIKeyQueueAuthRejected(infraerrors.Forbidden("ACCESS_WINDOW_RESTRICTED", msg))
+		}
 		if capabilityErr := apiKeyQueueRevokedCapability(latest, permissions); capabilityErr != nil {
 			return 0, service.NewAPIKeyQueueAuthRejected(capabilityErr)
 		}
