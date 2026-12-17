@@ -73,7 +73,9 @@ func loadUserAccessWindowLocation(tz string) (*time.Location, error) {
 		return nil, fmt.Errorf("timezone must be at most %d characters", maxUserAccessWindowTimezone)
 	}
 	if cached, ok := userAccessWindowLocationCache.Load(tz); ok {
-		return cached.(*time.Location), nil
+		if cachedLoc, valid := cached.(*time.Location); valid && cachedLoc != nil {
+			return cachedLoc, nil
+		}
 	}
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
