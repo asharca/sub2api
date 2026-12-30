@@ -1416,13 +1416,13 @@ func TestCodexVideoReadBridgeRound2Regressions(t *testing.T) {
 
 		require.True(t, isOpenAIVideoReadModelUnsupportedForAccount(poolCtx, nil, nil, &accSparkViaChannelAlias, "pool-public-video"))
 		reason := openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
-			poolCtx, &accSparkViaChannelAlias, PlatformOpenAI, "pool-public-video", false, OpenAIEndpointCapabilityCodexVideoRead,
+			poolCtx, &accSparkViaChannelAlias, &gid, PlatformOpenAI, "pool-public-video", false, OpenAIEndpointCapabilityCodexVideoRead,
 		)
 		require.Equal(t, "video_read_spark_unsupported", reason)
 
 		require.True(t, isOpenAIVideoReadModelUnsupportedForAccount(poolCtx, nil, nil, &accSparkViaChannelNative, "gpt-5.4"))
 		nativeReason := openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
-			poolCtx, &accSparkViaChannelNative, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
+			poolCtx, &accSparkViaChannelNative, &gid, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
 		)
 		require.Equal(t, "video_read_spark_unsupported", nativeReason)
 
@@ -1927,13 +1927,13 @@ func TestCodexVideoReadBridgeRound3Regressions(t *testing.T) {
 		schedCtx := svc.withOpenAIVideoSchedulingChannelContext(context.Background(), &gid)
 
 		require.Equal(t, "video_read_bridge_disabled", openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
-			schedCtx, &accUnconfigured, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
+			schedCtx, &accUnconfigured, &gid, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
 		))
 		require.Equal(t, "capability_mismatch", openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
-			schedCtx, &accDisabled, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
+			schedCtx, &accDisabled, &gid, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
 		))
 		require.Equal(t, "", openAICompatibleAccountEligibilityFailureReasonBeforeProfit(
-			schedCtx, &accOptIn, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
+			schedCtx, &accOptIn, &gid, PlatformOpenAI, "gpt-5.4", false, OpenAIEndpointCapabilityCodexVideoRead,
 		))
 
 		sched := &defaultOpenAIAccountScheduler{service: svc}

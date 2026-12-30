@@ -3832,10 +3832,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	setCyberTurnBody := func(turn int, payload []byte, identity service.CyberSessionIdentityResolution) {
 		cyberTurnBodiesMu.Lock()
 		// A continuation replay starts a new attempt with this turn's admitted identity.
-		wsAttemptIdentity = identity else {
-			// A continuation replay starts a new attempt with this turn's admitted identity.
-			wsAttemptIdentity = identity
-		}
+		wsAttemptIdentity = identity
 		cyberTurnBodies[turn] = openAIWSCyberTurnContext{
 			body:     append([]byte(nil), payload...),
 			identity: identity,

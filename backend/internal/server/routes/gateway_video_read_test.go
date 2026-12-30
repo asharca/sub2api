@@ -108,6 +108,10 @@ func (r *videoRouteRateRepo) GetRPMOverrideByUserAndGroup(context.Context, int64
 	return nil, nil
 }
 
+func (r *videoRouteRateRepo) GetDeniedModelsByUserAndGroup(context.Context, int64, int64) ([]string, error) {
+	return nil, nil
+}
+
 type videoRouteAccountRepo struct {
 	service.AccountRepository
 	mu                  sync.Mutex
@@ -153,6 +157,11 @@ func (r *videoRouteAccountRepo) GetByID(_ context.Context, id int64) (*service.A
 		}
 	}
 	return nil, nil
+}
+
+func (r *videoRouteAccountRepo) GetOpenAITurnAdmission(ctx context.Context, id int64) (*service.Account, *service.Account, error) {
+	account, err := r.GetByID(ctx, id)
+	return account, nil, err
 }
 
 func (r *videoRouteAccountRepo) GetByIDs(_ context.Context, ids []int64) ([]*service.Account, error) {
@@ -747,7 +756,7 @@ func newVideoRouteHarness(t *testing.T, bridgeEnabled bool, groupPlatform string
 		compositeResolver, nil, nil,
 	)
 	openAIGateway := service.NewOpenAIGatewayService(
-		accountRepo, nil, nil, &videoRouteUserRepo{}, nil, rateRepo, &videoRouteStickyCache{},
+		accountRepo, nil, nil, nil, &videoRouteUserRepo{}, nil, rateRepo, &videoRouteStickyCache{},
 		cfg, nil, concurrencyService, billingService, nil, billingCache, upstream, deferred,
 		nil, nil, pricingResolver, opt.channelSvc, nil, nil, &videoRouteQuotaRepo{},
 	)
@@ -756,12 +765,12 @@ func newVideoRouteHarness(t *testing.T, bridgeEnabled bool, groupPlatform string
 	handlers := &handler.Handlers{
 		Gateway: handler.NewGatewayHandler(
 			genericGateway, openAIGateway, nil, nil, nil,
-			concurrencyService, billingCache, nil, apiKeyService, nil, nil, opt.moderationSvc, nil,
+			concurrencyService, billingCache, nil, apiKeyService, nil, nil, nil, opt.moderationSvc, nil,
 			cfg, nil,
 		),
 		OpenAIGateway: handler.NewOpenAIGatewayHandler(
 			openAIGateway, concurrencyService, billingCache, apiKeyService,
-			nil, nil, opt.moderationSvc, nil, cfg,
+			nil, nil, nil, opt.moderationSvc, nil, cfg,
 		),
 		AsyncImage: handler.NewAsyncImageHandler(nil, nil),
 	}
@@ -1643,7 +1652,11 @@ func TestGatewayVideoReadCompositeDeleteBypassDoesNotBreakCustomVoicesAndInfligh
 			done1 <- w1
 		}()
 
-		<-turn1Started
+		select {
+		case <-turn1Started:
+		case w := <-done1:
+			t.Fatalf("first turn ended before upload: %d %s", w.Code, w.Body.String())
+		}
 		h.billingRaw.mu.Lock()
 		reserved := h.billingRaw.lastReserved
 		h.billingRaw.mu.Unlock()
@@ -1656,7 +1669,8 @@ func TestGatewayVideoReadCompositeDeleteBypassDoesNotBreakCustomVoicesAndInfligh
 		req2.Header.Set("Content-Type", "application/json")
 		h.router.ServeHTTP(w2, req2)
 		require.Equal(t, http.StatusForbidden, w2.Code, "second concurrent video_read should be rejected by multi-turn reservation: %s", w2.Body.String())
-		require.Contains(t, w2.Body.String(), "insufficient balance")
+		require.Equal(t, "billing_error", gjson.GetBytes(w2.Body.Bytes(), "error.type").String())
+		require.Contains(t, strings.ToLower(gjson.GetBytes(w2.Body.Bytes(), "error.message").String()), "insufficient user balance")
 
 		close(releaseTurn1)
 		w1 := <-done1
@@ -1726,7 +1740,11 @@ func TestGatewayVideoReadCompositeDeleteBypassDoesNotBreakCustomVoicesAndInfligh
 			h.router.ServeHTTP(w, req)
 			aliceActiveDone <- w
 		}()
-		<-aliceStarted
+		select {
+		case <-aliceStarted:
+		case w := <-aliceActiveDone:
+			t.Fatalf("active request ended before upload: %d %s", w.Code, w.Body.String())
+		}
 		require.Equal(t, 1, h.openAIGateway.VideoStore().ActiveReads())
 
 		// Queue 8 more requests from Alice behind Alice's Concurrency=1 limit, and cancel them once Bob succeeds.

@@ -9,7 +9,10 @@ vi.mock('@/api/admin/usage', () => ({
   adminUsageAPI: { listCleanupTasks: async () => ({ items: [] }), createCleanupTask }
 }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn() }) }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('vue-i18n', async (importOriginal) => ({
+  ...await importOriginal<typeof import('vue-i18n')>(),
+  useI18n: () => ({ t: (key: string) => key })
+}))
 enableAutoUnmount(afterEach)
 afterEach(() => { vi.restoreAllMocks() })
 
