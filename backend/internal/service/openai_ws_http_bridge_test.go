@@ -2608,7 +2608,7 @@ func TestProxyOpenAIWSHTTPBridgeTurn_InvalidEncryptedLineage(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	groupID := int64(11)
-	account := &Account{ID: 611, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Concurrency: 1}
+	account := &Account{ID: 611, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Concurrency: 1, GroupIDs: []int64{groupID}, Status: StatusActive, Schedulable: true}
 	payload := []byte(`{"type":"response.create","model":"gpt-6.3-astra","stream":true,"input":[` +
 		`{"type":"compaction","id":"cmp_bridge_bad","encrypted_content":"enc-bridge-bad"},` +
 		`{"type":"reasoning","id":"rs_bridge_keep","encrypted_content":"enc-bridge-keep","summary":[{"type":"summary_text","text":"s"}]},` +

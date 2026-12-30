@@ -32,6 +32,11 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	body []byte,
 	startTime time.Time,
 ) (*OpenAIForwardResult, error) {
+	return s.forwardRawChatAttempt(ctx, c, account, body, startTime, "")
+}
+
+func (s *OpenAIGatewayService) forwardRawChatAttempt(ctx context.Context, c *gin.Context, account *Account, body []byte, startTime time.Time, fallbackModel string) (*OpenAIForwardResult, error) {
+	originalBody := body
 	if diagnosticRequestedReasoningEffortFromContext(ctx) == nil {
 		ctx = WithRawRequestedReasoningEffort(ctx, body)
 	}
@@ -77,6 +82,9 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	}
 	billingModel := resolveOpenAIForwardModel(account, originalModel, "")
 	upstreamModel := normalizeOpenAIModelForUpstream(account, billingModel)
+	if fallbackModel != "" {
+		upstreamModel = fallbackModel
+	}
 	if cappedBody, changed, policyErr := enforceOpenAIGPT63PersistentCeilingFromContext(ctx, account, upstreamModel, body); policyErr != nil {
 		if IsReasoningEffortPolicyDenied(policyErr) {
 			writeOpenAIReasoningEffortPolicyDeniedResponse(c, policyErr)
@@ -208,6 +216,12 @@ func (s *OpenAIGatewayService) forwardResponsesViaRawChatCompletions(
 	if resp.StatusCode >= 400 {
 		respBody, upstreamMsg := s.readOpenAIUpstreamError(resp)
 		if compact {
+			if fallbackModel == "" && !isControlledExperiment(ctx) && isOpenAICompactModelFailure(resp.StatusCode, upstreamMsg, respBody) {
+				if fallback := s.resolveOpenAICompactFallbackModel(account, originalModel); fallback != "" && !strings.EqualFold(fallback, upstreamModel) {
+					s.appendOpenAICompactFallbackRetryOps(c, account, resp, respBody, upstreamMsg, false)
+					return s.forwardRawChatAttempt(ctx, c, account, originalBody, startTime, fallback)
+				}
+			}
 			logger.L().Warn("openai responses chat fallback: deepseek compact upstream error",
 				zap.Int64("account_id", account.ID),
 				zap.Int("status", resp.StatusCode),

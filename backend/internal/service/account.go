@@ -75,6 +75,9 @@ type Account struct {
 	GroupIDs      []int64
 	Groups        []*Group
 
+	// Scheduler snapshots omit the OAuth identity used to determine video eligibility.
+	SchedulerOAuthVideoRead bool `json:"scheduler_oauth_video_read,omitempty"`
+
 	// Prepared before publication, never mutated by readers. Account is
 	// copied by value, so it must not embed a mutex or an atomic.Pointer.
 	preparedMapping     *accountMappingSnapshot
@@ -2244,7 +2247,7 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 			if a.IsOpenAIPersonalAccessToken() ||
 				a.IsOpenAIAgentIdentity() ||
 				a.IsOpenAIPassthroughEnabled() ||
-				strings.TrimSpace(a.GetChatGPTAccountID()) == "" {
+				(!a.SchedulerOAuthVideoRead && strings.TrimSpace(a.GetChatGPTAccountID()) == "") {
 				return false
 			}
 			if override := a.CodexVideoReadBridgeOverride(); override != nil && !*override {

@@ -98,7 +98,8 @@ func TestSchedulerMetadataAccountKeepsOpenAIVideoReadBridgeProjection(t *testing
 	var metadata service.Account
 	require.NoError(t, json.Unmarshal([]byte(payload), &metadata))
 
-	require.Equal(t, "acct_video_123", metadata.GetChatGPTAccountID())
+	require.NotContains(t, string(payload), "acct_video_123")
+	require.Empty(t, metadata.GetChatGPTAccountID())
 	require.Empty(t, metadata.GetCredential("access_token"))
 	require.Empty(t, metadata.GetCredential("refresh_token"))
 	require.True(t, metadata.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
@@ -106,6 +107,10 @@ func TestSchedulerMetadataAccountKeepsOpenAIVideoReadBridgeProjection(t *testing
 	require.NotNil(t, override)
 	require.True(t, *override)
 
+	missingID := account
+	missingID.Credentials = nil
+	missingIDMeta := buildSchedulerMetadataAccount(missingID)
+	require.False(t, missingIDMeta.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead))
 	disabled := account
 	disabled.Extra = map[string]any{service.CodexVideoReadBridgeExtraKey: false}
 	disabledMeta := buildSchedulerMetadataAccount(disabled)

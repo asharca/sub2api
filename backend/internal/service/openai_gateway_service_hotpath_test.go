@@ -752,6 +752,9 @@ func TestOpenAIGatewayService_Forward_HTTPInvalidEncryptedTargetedAndMultiItemFa
 	account := &Account{
 		ID:          605,
 		Name:        "openai-http-lineage",
+		GroupIDs:    []int64{groupID},
+		Status:      StatusActive,
+		Schedulable: true,
 		Platform:    PlatformOpenAI,
 		Type:        AccountTypeAPIKey,
 		Concurrency: 2,
@@ -1240,7 +1243,7 @@ func TestOpenAIGatewayService_Forward_StripsReasoningStatusBeforeFirstAttempt(t 
 	cfg := &config.Config{}
 	cfg.Security.URLAllowlist.Enabled = false
 	svc := &OpenAIGatewayService{cfg: cfg, httpUpstream: upstream}
-	account := &Account{ID: 1, Status: StatusActive, Schedulable: true, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Concurrency: 1, Credentials: map[string]any{"api_key": "sk-test", "base_url": "https://example.com"}, Extra: map[string]any{"use_responses_api": true}}
+	account := &Account{ID: 1, Status: StatusActive, Schedulable: true, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Concurrency: 1, Credentials: map[string]any{"api_key": "sk-test", "base_url": "https://api.openai.com"}, Extra: map[string]any{"use_responses_api": true}}
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
 	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)

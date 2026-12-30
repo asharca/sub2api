@@ -1617,6 +1617,9 @@ func buildSchedulerMetadataAccount(account service.Account) service.Account {
 			metadata.Credentials["subscription_tier"] = tier
 		}
 	}
+	if account.Platform == service.PlatformOpenAI && account.Type == service.AccountTypeOAuth {
+		metadata.SchedulerOAuthVideoRead = account.SupportsOpenAIEndpointCapability(service.OpenAIEndpointCapabilityCodexVideoRead)
+	}
 	if override := account.CodexVideoReadBridgeOverride(); override != nil {
 		if metadata.Extra == nil {
 			metadata.Extra = make(map[string]any)
@@ -1691,10 +1694,6 @@ func filterSchedulerCredentials(credentials map[string]any) map[string]any {
 	// Candidate-list admission evaluates the account override before hydrating
 	// the full account. Dropping it silently falls back to the platform threshold.
 	keys := []string{"model_mapping", "model_mapping_mode", "compact_model_mapping", "api_key", "project_id", "oauth_type", "plan_type", "account_scheduling_threshold",
-		// OpenAI OAuth video_read 候选过滤按 SupportsOpenAIEndpointCapability 校验
-		// GetChatGPTAccountID() 非空；缺失 chatgpt_account_id 会导致快照态下全部直连
-		// OAuth 账号在选号阶段被判 capability_mismatch，表现为 /v1/files 成功但 /v1/responses 503。
-		"chatgpt_account_id",
 		// OpenAI 端点能力集必须进投影：候选过滤按 SupportsOpenAIEndpointCapability 判
 		// capability_mismatch，而 Seedance 分支直接读该键、不走「未配置即放行」。
 		// 裁掉后 Seedance 账号在选号阶段必然被剔除，表现为 /v1/models 能列出模型、
