@@ -111,6 +111,7 @@ func accountReadableSnapshotJSON(account *Account) []byte {
 	// Creation-only quality policy is not part of the plugin account directory.
 	clone.InitialQualityPlan = nil
 	clone.Credentials = nil
+	clone.SchedulerOAuthVideoRead = false
 	clone.Groups = nil
 	clone.AccountGroups = nil
 	clone.Extra = make(map[string]any, len(account.Extra))
