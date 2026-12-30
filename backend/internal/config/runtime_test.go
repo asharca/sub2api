@@ -44,4 +44,7 @@ func TestRuntimeRoleAndDrainEnvironmentOverrides(t *testing.T) {
 	require.False(t, cfg.RunsBackgroundJobs())
 	require.Equal(t, 240*time.Second, cfg.Server.ShutdownTimeout())
 	require.Equal(t, 10, cfg.Server.ShutdownDrainDelay)
+	require.Equal(t, 240, cfg.Server.ShutdownTimeoutSeconds)
+	require.Equal(t, 10, cfg.Server.ShutdownDrainSeconds)
+	require.Equal(t, 265*time.Second, GetServerShutdownHardTimeout())
 }

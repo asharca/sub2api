@@ -11,10 +11,6 @@ import (
 	"go.uber.org/zap"
 )
 
-// gatewayTransportErrorTempUnschedDuration is how long an account is temporarily
-// unscheduled after a durable transport failure on the Anthropic, Bedrock, or Gemini path.
-const gatewayTransportErrorTempUnschedDuration = 10 * time.Minute
-
 // gatewayTransportFailoverBody is the Anthropic-format error body attached to
 // the failover error for a transport-level failure. Kept identical to the
 // legacy inline 502 body so the client-visible payload is unchanged if
@@ -64,13 +60,12 @@ func (s *GatewayService) handleUpstreamTransportError(ctx context.Context, c *gi
 	// Transport attempt left local validation; count Ollama Cloud activity.
 	scheduleOllamaCloudUsageActivity(s.deferredService, account)
 
-	persistent := classifyUpstreamTransportError(err) != upstreamTransportTransient
+	cooldown := classifyUpstreamTransportError(err).cooldown()
 	if poolModeTreatsTransportErrorAs503(account) {
-		return poolModeTransportFailoverError(account, persistent, safeErr)
+		return poolModeTransportFailoverError(account, cooldown > 0, safeErr)
 	}
-
-	if persistent {
-		s.tempUnscheduleTransportError(ctx, account, safeErr)
+	if cooldown > 0 {
+		s.tempUnscheduleTransportError(ctx, account, safeErr, cooldown)
 	}
 
 	return &UpstreamFailoverError{
@@ -83,9 +78,8 @@ func (s *GatewayService) handleUpstreamTransportError(ctx context.Context, c *gi
 // not mark the local account" contract to failures that never produced an
 // HTTP response. A pool-mode account often fronts a relay or an account pool
 // that is restarted as a unit, so a refused dial means the relay is briefly
-// down, not that this local account is broken. Temporarily unscheduling it
-// for gatewayTransportErrorTempUnschedDuration turns a restart of a few
-// seconds into a ten-minute outage for every group whose only account it is.
+// down, not that this local account is broken. A cooldown can extend a
+// brief restart into an outage for every group whose only account it is.
 //
 // It is opt-in through the existing pool_mode_retry_status_codes setting:
 // listing 503 says "this upstream recovers from being unavailable", so a
@@ -136,21 +130,21 @@ func poolModeTransportFailoverError(account *Account, persistent bool, safeErr s
 //   - "gateway.account_temp_unscheduled_transport" — DB write succeeded.
 //   - "gateway.account_temp_unschedule_transport_failed" — DB write attempted
 //     but returned an error (the account remains schedulable).
-func (s *GatewayService) tempUnscheduleTransportError(ctx context.Context, account *Account, safeErr string) {
+func (s *GatewayService) tempUnscheduleTransportError(ctx context.Context, account *Account, safeErr string, cooldown time.Duration) {
 	if s == nil {
 		return
 	}
-	tempUnscheduleAccountForTransportError(ctx, s.accountRepo, account, safeErr)
+	tempUnscheduleAccountForTransportError(ctx, s.accountRepo, account, safeErr, cooldown)
 }
 
 // tempUnscheduleAccountForTransportError is the repo-level implementation
 // shared by every forward path whose scheduler reads the persisted
 // temp-unschedulable state (Anthropic/Bedrock and Gemini).
-func tempUnscheduleAccountForTransportError(ctx context.Context, repo AccountRepository, account *Account, safeErr string) {
+func tempUnscheduleAccountForTransportError(ctx context.Context, repo AccountRepository, account *Account, safeErr string, cooldown time.Duration) {
 	if account == nil || repo == nil {
 		return
 	}
-	until := time.Now().Add(gatewayTransportErrorTempUnschedDuration)
+	until := time.Now().Add(cooldown)
 	reason := "upstream transport error (proxy/network): " + safeErr
 
 	bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), openAIAccountStateUpdateTimeout)

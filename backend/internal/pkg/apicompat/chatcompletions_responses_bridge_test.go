@@ -228,3 +228,107 @@ func chatMessageRoles(messages []ChatMessage) []string {
 	}
 	return roles
 }
+
+func TestChatToResponsesReasoningBeforeRefusal(t *testing.T) {
+	for _, tc := range []struct{ finish, refusal, status string }{
+		{"content_filter", "", "incomplete"},
+		{"stop", "Declined.", "completed"},
+	} {
+		t.Run(tc.finish, func(t *testing.T) {
+			reasoning := "internal reasoning"
+			buffered := ChatCompletionsResponseToResponses(&ChatCompletionsResponse{
+				Choices: []ChatChoice{{
+					Message:      ChatMessage{Role: "assistant", ReasoningContent: reasoning, Refusal: tc.refusal},
+					FinishReason: tc.finish,
+				}},
+			}, "example-model", nil, nil, false, nil)
+			state := NewChatCompletionsToResponsesStreamState("example-model")
+			ChatCompletionsChunkToResponsesEvents(&ChatCompletionsChunk{
+				Choices: []ChatChunkChoice{{Delta: ChatDelta{ReasoningContent: &reasoning}}},
+			}, state)
+			ChatCompletionsChunkToResponsesEvents(&ChatCompletionsChunk{
+				Choices: []ChatChunkChoice{{Delta: ChatDelta{Refusal: &tc.refusal}, FinishReason: &tc.finish}},
+			}, state)
+			events := FinalizeChatCompletionsResponsesStream(state)
+			require.NotEmpty(t, events)
+			for _, response := range []*ResponsesResponse{buffered, events[len(events)-1].Response} {
+				require.NotNil(t, response)
+				require.Equal(t, tc.status, response.Status)
+				require.Nil(t, response.Error)
+				require.Len(t, response.Output, 2)
+				require.Len(t, response.Output[1].Content, 1)
+				require.Empty(t, response.Output[1].Content[0].Text)
+				require.Equal(t, tc.refusal, response.Output[1].Content[0].Refusal)
+			}
+		})
+	}
+}
+
+func TestChatToResponsesPreservesRefusal(t *testing.T) {
+	const refusal = "The request was declined."
+
+	result := ChatCompletionsResponseToResponses(&ChatCompletionsResponse{
+		Choices: []ChatChoice{{
+			Message:      ChatMessage{Role: "assistant", Refusal: refusal},
+			FinishReason: "content_filter",
+		}},
+	}, "example-model", nil, nil, false, nil)
+	require.Equal(t, "incomplete", result.Status)
+	require.Equal(t, "content_filter", result.IncompleteDetails.Reason)
+	require.Len(t, result.Output, 1)
+	require.Equal(t, []ResponsesContentPart{{Type: "refusal", Refusal: refusal}}, result.Output[0].Content)
+}
+
+func TestChatToResponsesStreamsRefusal(t *testing.T) {
+	state := NewChatCompletionsToResponsesStreamState("example-model")
+	first, rest, stop := "The request ", "was declined.", "content_filter"
+	events := ChatCompletionsChunkToResponsesEvents(&ChatCompletionsChunk{
+		Choices: []ChatChunkChoice{{Delta: ChatDelta{Refusal: &first}}},
+	}, state)
+	events = append(events, ChatCompletionsChunkToResponsesEvents(&ChatCompletionsChunk{
+		Choices: []ChatChunkChoice{{Delta: ChatDelta{Refusal: &rest}, FinishReason: &stop}},
+	}, state)...)
+	events = append(events, FinalizeChatCompletionsResponsesStream(state)...)
+
+	var types []string
+	var deltas []string
+	require.NotEmpty(t, events)
+	terminal := events[len(events)-1]
+	require.NotNil(t, terminal.Response)
+	require.Len(t, terminal.Response.Output, 1)
+	message := terminal.Response.Output[0]
+	require.NotEmpty(t, message.ID)
+
+	for i, event := range events {
+		types = append(types, event.Type)
+		require.Equal(t, i, event.SequenceNumber)
+		switch event.Type {
+		case "response.refusal.delta", "response.refusal.done":
+			require.Equal(t, message.ID, event.ItemID)
+			wire, err := json.Marshal(event)
+			require.NoError(t, err)
+			require.Contains(t, string(wire), `"content_index":0`)
+			require.Contains(t, string(wire), `"output_index":0`)
+			if event.Type == "response.refusal.delta" {
+				deltas = append(deltas, event.Delta)
+			} else {
+				require.Contains(t, string(wire), `"refusal":"The request was declined."`)
+			}
+		}
+	}
+	require.Equal(t, []string{
+		"response.created",
+		"response.output_item.added",
+		"response.content_part.added",
+		"response.refusal.delta",
+		"response.refusal.delta",
+		"response.refusal.done",
+		"response.content_part.done",
+		"response.output_item.done",
+		"response.incomplete",
+	}, types)
+	require.Equal(t, []string{first, rest}, deltas)
+	require.NotNil(t, terminal.Response.IncompleteDetails)
+	require.Equal(t, "content_filter", terminal.Response.IncompleteDetails.Reason)
+	require.Equal(t, []ResponsesContentPart{{Type: "refusal", Refusal: first + rest}}, message.Content)
+}

@@ -175,6 +175,24 @@ func TestGatewayService_StreamingKeepaliveKeepsPingForOlderClaudeCodeVersion(t *
 	require.NotContains(t, body, `"delta":{"type":"text_delta","text":""}`)
 }
 
+func TestGatewayNonStreamDrainStopsOnAPIKeyLeaseLoss(t *testing.T) {
+	client, disconnect := context.WithCancel(t.Context())
+	defer disconnect()
+	ctx, release := WithAPIKeyAdmissionOwner(client)
+	defer release()
+	ctx, drain := WithNonStreamDisconnectDrain(ctx, time.Minute)
+	defer drain.Stop()
+	upstream, releaseUpstream := detachStreamUpstreamContext(ctx, false)
+	defer releaseUpstream()
+
+	disconnect()
+	require.NoError(t, upstream.Err())
+	owner, ok := apiKeyAdmissionOwnerFromContext(ctx)
+	require.True(t, ok)
+	owner.cancel(ErrAPIKeySlotLeaseLost)
+	require.ErrorIs(t, context.Cause(upstream), ErrAPIKeySlotLeaseLost)
+}
+
 func TestDetachUpstreamContextIgnoresClientCancel(t *testing.T) {
 	parent, cancel := context.WithCancel(context.WithValue(context.Background(), upstreamContextTestKey("test-key"), "test-value"))
 	upstreamCtx, release := detachUpstreamContext(parent)

@@ -3331,17 +3331,32 @@
         :type="form.type"
       />
 
-      <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <label class="input-label">{{ t('admin.accounts.concurrency') }}</label>
-          <input v-model.number="form.concurrency" type="number" min="1" class="input"
-            @input="form.concurrency = Math.max(1, form.concurrency || 1)" />
+          <input
+            v-model.number="form.concurrency"
+            type="number"
+            inputmode="numeric"
+            min="1"
+            step="1"
+            placeholder="1"
+            class="input"
+            @blur="form.concurrency = normalizePositiveIntOnBlur(form.concurrency)"
+          />
         </div>
         <div>
           <label class="input-label">{{ t('admin.accounts.loadFactor') }}</label>
-          <input v-model.number="form.load_factor" type="number" min="1"
-            class="input" :placeholder="String(form.concurrency || 1)"
-            @input="form.load_factor = (form.load_factor &amp;&amp; form.load_factor >= 1) ? form.load_factor : null" />
+          <input
+            v-model.number="form.load_factor"
+            type="number"
+            inputmode="numeric"
+            min="1"
+            step="1"
+            class="input"
+            :placeholder="String(resolvedConcurrency)"
+            @blur="form.load_factor = resolveOptionalPositiveIntInput(form.load_factor)"
+          />
           <p class="input-hint">{{ t('admin.accounts.loadFactorHint') }}</p>
         </div>
         <div>
@@ -3349,15 +3364,28 @@
           <input
             v-model.number="form.priority"
             type="number"
+            inputmode="numeric"
             min="1"
+            step="1"
+            placeholder="1"
             class="input"
             data-tour="account-form-priority"
+            @blur="form.priority = normalizePositiveIntOnBlur(form.priority)"
           />
           <p class="input-hint">{{ t('admin.accounts.priorityHint') }}</p>
         </div>
         <div>
           <label class="input-label">{{ t('admin.accounts.billingRateMultiplier') }}</label>
-          <input v-model.number="form.rate_multiplier" type="number" min="0" step="0.001" class="input" />
+          <input
+            v-model.number="form.rate_multiplier"
+            type="number"
+            inputmode="decimal"
+            min="0"
+            step="0.001"
+            placeholder="1"
+            class="input"
+            @blur="form.rate_multiplier = normalizeNonNegativeNumberOnBlur(form.rate_multiplier)"
+          />
           <p class="input-hint">{{ t('admin.accounts.billingRateMultiplierHint') }}</p>
         </div>
         <div>
@@ -3765,6 +3793,32 @@
               ]"
             />
           </button>
+        </div>
+      </div>
+
+      <!-- Codex 视频读取桥接（OpenAI OAuth 三态 / API Key 显式开关） -->
+      <div
+        v-if="form.platform === 'openai' && (form.type === 'oauth' || form.type === 'apikey')"
+        class="border-t border-gray-200 pt-4 dark:border-dark-600"
+      >
+        <div class="flex items-center justify-between gap-4">
+          <div class="min-w-0">
+            <label class="input-label mb-0">{{ t('admin.accounts.openai.codexVideoReadBridge') }}</label>
+            <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {{
+                form.type === 'apikey'
+                  ? t('admin.accounts.openai.codexVideoReadBridgeApiKeyDesc')
+                  : t('admin.accounts.openai.codexVideoReadBridgeDesc')
+              }}
+            </p>
+          </div>
+          <div class="w-52 flex-shrink-0">
+            <Select
+              v-model="codexVideoReadBridgeMode"
+              data-testid="create-codex-video-read-bridge-select"
+              :options="codexVideoReadBridgeModeOptions"
+            />
+          </div>
         </div>
       </div>
 
@@ -4484,6 +4538,14 @@ import {
   type OpenAIWSMode
 } from '@/utils/openaiWsMode'
 import OAuthAuthorizationFlow from './OAuthAuthorizationFlow.vue'
+import {
+  normalizeNonNegativeNumberOnBlur,
+  normalizePositiveIntOnBlur,
+  resolveNonNegativeNumberInput,
+  resolveOptionalPositiveIntInput,
+  resolvePositiveIntInput,
+  type NumericInputValue
+} from '@/utils/numberInput'
 
 // Type for exposed OAuthAuthorizationFlow component
 // Note: defineExpose automatically unwraps refs, so we use the unwrapped types
@@ -5082,6 +5144,21 @@ const openaiAPIKeyResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OF
 const codexCLIOnlyEnabled = ref(false)
 const codexCLIOnlyAppServerEnabled = ref(false)
 const codexRequestCompressionEnabled = ref(false)
+type CodexVideoReadBridgeMode = 'inherit' | 'enabled' | 'disabled'
+const codexVideoReadBridgeMode = ref<CodexVideoReadBridgeMode>('inherit')
+const codexVideoReadBridgeModeOptions = computed(() => {
+  if (form.type === 'apikey') {
+    return [
+      { value: 'disabled' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeDisabled') },
+      { value: 'enabled' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeEnabled') },
+    ]
+  }
+  return [
+    { value: 'inherit' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeInherit') },
+    { value: 'enabled' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeEnabled') },
+    { value: 'disabled' as CodexVideoReadBridgeMode, label: t('admin.accounts.openai.codexVideoReadBridgeDisabled') },
+  ]
+})
 type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
 const codexFingerprintMode = ref<CodexFingerprintMode>('off')
 const codexFingerprintModeOptions = computed(() => [
@@ -5395,13 +5472,17 @@ const form = reactive({
   type: 'oauth' as AccountType, // Will be 'oauth', 'setup-token', or 'apikey'
   credentials: {} as Record<string, unknown>,
   proxy_id: null as number | null,
-  concurrency: 10,
-  load_factor: null as number | null,
-  priority: 1,
-  rate_multiplier: 1,
+  concurrency: 10 as NumericInputValue,
+  load_factor: null as NumericInputValue,
+  priority: 1 as NumericInputValue,
+  rate_multiplier: 1 as NumericInputValue,
   group_ids: [] as number[],
   expires_at: null as number | null
 })
+const resolvedConcurrency = computed(() => resolvePositiveIntInput(form.concurrency, 1))
+const resolvedLoadFactor = computed(() => resolveOptionalPositiveIntInput(form.load_factor))
+const resolvedPriority = computed(() => resolvePositiveIntInput(form.priority, 1))
+const resolvedRateMultiplier = computed(() => resolveNonNegativeNumberInput(form.rate_multiplier, 1))
 
 // Helper to check if current type needs OAuth flow
 const isOAuthFlow = computed(() => {
@@ -5596,6 +5677,7 @@ watch(
       codexCLIOnlyEnabled.value = false
       codexCLIOnlyAppServerEnabled.value = false
       codexRequestCompressionEnabled.value = false
+      codexVideoReadBridgeMode.value = 'inherit'
     }
     if (newPlatform !== 'anthropic') {
       anthropicPassthroughEnabled.value = false
@@ -5628,6 +5710,9 @@ watch(
       codexCLIOnlyEnabled.value = false
       codexCLIOnlyAppServerEnabled.value = false
       codexRequestCompressionEnabled.value = false
+      codexVideoReadBridgeMode.value = category === 'apikey' ? 'disabled' : 'inherit'
+    } else if (platform === 'openai' && category === 'oauth-based') {
+      codexVideoReadBridgeMode.value = 'inherit'
     }
     if (platform !== 'openai' || category !== 'apikey') {
       openAIIgnoreDefaultServiceTierDowngradeEnabled.value = false
@@ -6081,6 +6166,7 @@ const resetForm = () => {
   codexCLIOnlyEnabled.value = false
   codexCLIOnlyAppServerEnabled.value = false
   codexRequestCompressionEnabled.value = false
+  codexVideoReadBridgeMode.value = 'inherit'
   codexFingerprintMode.value = 'off'
   anthropicPassthroughEnabled.value = false
   anthropicAPIKeyAuthScheme.value = 'x_api_key'
@@ -6218,6 +6304,24 @@ const buildOpenAIExtra = (base?: Record<string, unknown>): Record<string, unknow
     extra.codex_request_compression = true
   } else {
     delete extra.codex_request_compression
+  }
+  delete extra.codex_video_read_bridge_enabled
+  if (form.type === 'oauth') {
+    if (codexVideoReadBridgeMode.value === 'enabled') {
+      extra.codex_video_read_bridge = true
+    } else if (codexVideoReadBridgeMode.value === 'disabled') {
+      extra.codex_video_read_bridge = false
+    } else {
+      delete extra.codex_video_read_bridge
+    }
+  } else if (form.type === 'apikey') {
+    if (codexVideoReadBridgeMode.value === 'enabled') {
+      extra.codex_video_read_bridge = true
+    } else {
+      delete extra.codex_video_read_bridge
+    }
+  } else {
+    delete extra.codex_video_read_bridge
   }
   // 收敛是显式 opt-in：off 即默认值，不落键；device/session/full 必须显式写入，
   // 否则管理员的选择会被当成默认而丢失（#5610）。
@@ -6686,6 +6790,10 @@ const handleSubmit = async () => {
 
   await doCreateAccount({
     ...form,
+    concurrency: resolvedConcurrency.value,
+    load_factor: resolvedLoadFactor.value ?? undefined,
+    priority: resolvedPriority.value,
+    rate_multiplier: resolvedRateMultiplier.value,
     group_ids: form.group_ids,
     extra: withAccountExtraSettings(extra),
     upstream_billing_probe_enabled: upstreamBillingAutoProbeEnabled.value,
@@ -6812,10 +6920,10 @@ const createAccountAndFinish = async (
     credentials,
     extra: finalExtra,
     proxy_id: authStore.isObserver ? undefined : form.proxy_id,
-    concurrency: form.concurrency,
-    load_factor: form.load_factor ?? undefined,
-    priority: form.priority,
-    rate_multiplier: form.rate_multiplier,
+    concurrency: resolvedConcurrency.value,
+    load_factor: resolvedLoadFactor.value ?? undefined,
+    priority: resolvedPriority.value,
+    rate_multiplier: resolvedRateMultiplier.value,
     group_ids: form.group_ids,
     expires_at: form.expires_at,
     // 上游倍率探测对全部 API-key 平台开放（antigravity upstream 走本 helper）；
@@ -6880,10 +6988,10 @@ const handleGrokValidateRT = async (refreshTokenInput: string) => {
           credentials,
           extra: withAccountExtraSettings(extra),
           proxy_id: form.proxy_id,
-          concurrency: form.concurrency,
-          load_factor: form.load_factor ?? undefined,
-          priority: form.priority,
-          rate_multiplier: form.rate_multiplier,
+          concurrency: resolvedConcurrency.value,
+          load_factor: resolvedLoadFactor.value ?? undefined,
+          priority: resolvedPriority.value,
+          rate_multiplier: resolvedRateMultiplier.value,
           group_ids: form.group_ids,
           expires_at: form.expires_at,
           auto_pause_on_expired: autoPauseOnExpired.value
@@ -6948,10 +7056,10 @@ const handleGrokImportSSO = async (ssoInput: string) => {
       proxy_id: form.proxy_id,
       group_ids: form.group_ids,
       credentials,
-      concurrency: form.concurrency,
-      load_factor: form.load_factor ?? undefined,
-      priority: form.priority,
-      rate_multiplier: form.rate_multiplier,
+      concurrency: resolvedConcurrency.value,
+      load_factor: resolvedLoadFactor.value ?? undefined,
+      priority: resolvedPriority.value,
+      rate_multiplier: resolvedRateMultiplier.value,
       expires_at: form.expires_at,
       auto_pause_on_expired: autoPauseOnExpired.value
     })
@@ -7057,10 +7165,10 @@ const handleGrokAuthorizePassword = async (emailPasswordInput: string) => {
           credentials,
           extra: withAccountExtraSettings(extra),
           proxy_id: form.proxy_id,
-          concurrency: form.concurrency,
-          load_factor: form.load_factor ?? undefined,
-          priority: form.priority,
-          rate_multiplier: form.rate_multiplier,
+          concurrency: resolvedConcurrency.value,
+          load_factor: resolvedLoadFactor.value ?? undefined,
+          priority: resolvedPriority.value,
+          rate_multiplier: resolvedRateMultiplier.value,
           group_ids: form.group_ids,
           expires_at: form.expires_at,
           auto_pause_on_expired: autoPauseOnExpired.value
@@ -7176,10 +7284,10 @@ const handleOpenAIExchange = async (authCode: string) => {
         credentials,
         extra: withAccountExtraSettings(extra),
         proxy_id: form.proxy_id,
-        concurrency: form.concurrency,
-        load_factor: form.load_factor ?? undefined,
-        priority: form.priority,
-        rate_multiplier: form.rate_multiplier,
+        concurrency: resolvedConcurrency.value,
+        load_factor: resolvedLoadFactor.value ?? undefined,
+        priority: resolvedPriority.value,
+        rate_multiplier: resolvedRateMultiplier.value,
         group_ids: form.group_ids,
         expires_at: form.expires_at,
         auto_pause_on_expired: autoPauseOnExpired.value
@@ -7264,10 +7372,10 @@ const importTwoFACredential = async (credential: Record<string, unknown>, email:
     name: form.name.trim() ? `${form.name.trim()} (${email})` : email,
     notes: form.notes || null,
     proxy_id: form.proxy_id,
-    concurrency: form.concurrency,
-    load_factor: form.load_factor ?? undefined,
-    priority: form.priority,
-    rate_multiplier: form.rate_multiplier,
+    concurrency: resolvedConcurrency.value,
+    load_factor: resolvedLoadFactor.value ?? undefined,
+    priority: resolvedPriority.value,
+    rate_multiplier: resolvedRateMultiplier.value,
     group_ids: form.group_ids,
     expires_at: form.expires_at,
     auto_pause_on_expired: autoPauseOnExpired.value,
@@ -7328,10 +7436,10 @@ const handleOpenAIImportCodexSession = async (content: string) => {
       name: form.name,
       notes: form.notes || null,
       proxy_id: form.proxy_id,
-      concurrency: form.concurrency,
-      load_factor: form.load_factor ?? undefined,
-      priority: form.priority,
-      rate_multiplier: form.rate_multiplier,
+      concurrency: resolvedConcurrency.value,
+      load_factor: resolvedLoadFactor.value ?? undefined,
+      priority: resolvedPriority.value,
+      rate_multiplier: resolvedRateMultiplier.value,
       group_ids: form.group_ids,
       expires_at: form.expires_at,
       auto_pause_on_expired: autoPauseOnExpired.value,
@@ -7410,10 +7518,10 @@ const handleOpenAIImportCodexPAT = async (accessToken: string) => {
       name: form.name,
       notes: form.notes || null,
       proxy_id: form.proxy_id,
-      concurrency: form.concurrency,
-      load_factor: form.load_factor ?? undefined,
-      priority: form.priority,
-      rate_multiplier: form.rate_multiplier,
+      concurrency: resolvedConcurrency.value,
+      load_factor: resolvedLoadFactor.value ?? undefined,
+      priority: resolvedPriority.value,
+      rate_multiplier: resolvedRateMultiplier.value,
       group_ids: form.group_ids,
       expires_at: form.expires_at,
       auto_pause_on_expired: autoPauseOnExpired.value,
@@ -7510,10 +7618,10 @@ const handleOpenAIBatchRT = async (refreshTokenInput: string, clientId?: string)
             credentials,
             extra: withAccountExtraSettings(extra),
             proxy_id: form.proxy_id,
-            concurrency: form.concurrency,
-            load_factor: form.load_factor ?? undefined,
-            priority: form.priority,
-            rate_multiplier: form.rate_multiplier,
+            concurrency: resolvedConcurrency.value,
+            load_factor: resolvedLoadFactor.value ?? undefined,
+            priority: resolvedPriority.value,
+            rate_multiplier: resolvedRateMultiplier.value,
             group_ids: form.group_ids,
             expires_at: form.expires_at,
             auto_pause_on_expired: autoPauseOnExpired.value
@@ -7611,10 +7719,10 @@ const handleAntigravityValidateRT = async (refreshTokenInput: string) => {
           credentials,
           extra: withAccountExtraSettings(buildAntigravityExtra()),
           proxy_id: form.proxy_id,
-          concurrency: form.concurrency,
-          load_factor: form.load_factor ?? undefined,
-          priority: form.priority,
-          rate_multiplier: form.rate_multiplier,
+          concurrency: resolvedConcurrency.value,
+          load_factor: resolvedLoadFactor.value ?? undefined,
+          priority: resolvedPriority.value,
+          rate_multiplier: resolvedRateMultiplier.value,
           group_ids: form.group_ids,
           expires_at: form.expires_at,
           auto_pause_on_expired: autoPauseOnExpired.value
@@ -7984,10 +8092,10 @@ const handleCookieAuth = async (sessionKey: string) => {
           credentials,
           extra: withAccountExtraSettings(extra),
           proxy_id: form.proxy_id,
-          concurrency: form.concurrency,
-          load_factor: form.load_factor ?? undefined,
-          priority: form.priority,
-          rate_multiplier: form.rate_multiplier,
+          concurrency: resolvedConcurrency.value,
+          load_factor: resolvedLoadFactor.value ?? undefined,
+          priority: resolvedPriority.value,
+          rate_multiplier: resolvedRateMultiplier.value,
           group_ids: form.group_ids,
           expires_at: form.expires_at,
           auto_pause_on_expired: autoPauseOnExpired.value

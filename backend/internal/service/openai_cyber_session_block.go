@@ -63,20 +63,39 @@ func InheritCyberSessionIdentity(bound CyberSessionIdentityResolution) CyberSess
 // keys without exposing the raw client identity.
 func ResolveCyberSessionIdentity(apiKeyID int64, c *gin.Context, body []byte) CyberSessionIdentityResolution {
 	resolution := resolveOpenAIClientSessionIdentity(c, body)
+	if resolution.metadata.Status == OpenAIClientSessionIdentityMissing && c != nil && c.Request != nil {
+		// Claude Code can use the Messages endpoint or a Claude model through
+		// Chat/Responses. Never let these hints override conflicting OpenAI IDs.
+		group := apiKeyGroup(getAPIKeyFromContext(c))
+		if c.Request.URL != nil && strings.HasSuffix(strings.TrimSuffix(c.Request.URL.Path, "/"), "/messages") ||
+			group != nil && group.Platform == PlatformAnthropic || isClaudeModelName(openAIRequestPayloadView(body).Get("model").String()) {
+			if session := ClaudeCodeSessionIDFromHeader(c); session != "" {
+				resolution = resolvedOpenAIClientSessionIdentity("claude_session", session, OpenAIClientSessionIdentitySourceHeader)
+			} else if parsed := ParseMetadataUserID(openAIRequestPayloadView(body).Get("metadata.user_id").String()); parsed != nil {
+				if session := sanitizeSessionID(parsed.SessionID); session != "" {
+					resolution = resolvedOpenAIClientSessionIdentity("claude_session", session, OpenAIClientSessionIdentitySourceBody)
+				}
+			}
+		}
+	}
 	result := CyberSessionIdentityResolution{Metadata: resolution.metadata}
 	if apiKeyID <= 0 || resolution.metadata.Status != OpenAIClientSessionIdentityResolved {
 		return result
 	}
 	result.BlockKey = cyberSessionExplicitBlockKeyForIdentity(apiKeyID, resolution.identity)
-	result.LookupKeys = cyberSessionExplicitBlockLookupKeysForIdentity(apiKeyID, resolution.identity)
+	if resolution.identity.kind == "claude_session" {
+		result.LookupKeys = []string{result.BlockKey}
+	} else {
+		// Only OpenAI identities had untyped v2 keys. Read them until expiry.
+		legacyRaw := "cyber-explicit-session:v2|api_key=" + strconv.FormatInt(apiKeyID, 10) + "|session=" + resolution.identity.value
+		legacySum := sha256.Sum256([]byte(legacyRaw))
+		result.LookupKeys = []string{result.BlockKey, hex.EncodeToString(legacySum[:])}
+	}
 	return result
 }
 
-// CyberSessionExplicitBlockKey accepts explicit conversation-scoped headers or
-// client_metadata only. Cache/affinity hints and transcript similarity are not
-// session identities. API keys define the authenticated namespace; relays
-// sharing a key must supply a distinct thread/session ID for each downstream
-// conversation.
+// CyberSessionExplicitBlockKey accepts explicit conversation identities only.
+// Cache/affinity hints and transcript similarity are not session identities.
 func CyberSessionExplicitBlockKey(apiKeyID int64, c *gin.Context, body []byte) string {
 	return ResolveCyberSessionIdentity(apiKeyID, c, body).BlockKey
 }
@@ -98,20 +117,6 @@ func CyberSessionScopeKey(apiKeyID int64, clientIP, userAgent string) string {
 		"|ua=" + NormalizeSessionUserAgent(userAgent)
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:])
-}
-
-func cyberSessionExplicitBlockLookupKeysForIdentity(apiKeyID int64, identity openAIClientSessionIdentity) []string {
-	if apiKeyID <= 0 || identity.value == "" {
-		return nil
-	}
-	key := cyberSessionExplicitBlockKeyForIdentity(apiKeyID, identity)
-
-	// Read the former untyped v2 key until its configured TTL naturally
-	// expires. New writes use only v3 so thread and session namespaces cannot
-	// collide after this version.
-	legacyRaw := "cyber-explicit-session:v2|api_key=" + strconv.FormatInt(apiKeyID, 10) + "|session=" + identity.value
-	legacySum := sha256.Sum256([]byte(legacyRaw))
-	return []string{key, hex.EncodeToString(legacySum[:])}
 }
 
 // cyberSessionBlockStore 探测 cache 是否具备屏蔽存储能力。
@@ -173,17 +178,19 @@ func (s *OpenAIGatewayService) MarkCyberSessionBlocked(ctx context.Context, bloc
 // continuation matching; a distinct explicit identity never inherits a block
 // solely because its source or transcript resembles another conversation.
 func (s *OpenAIGatewayService) FindCyberSessionBlockedForRequest(ctx context.Context, apiKeyID int64, c *gin.Context, body []byte, clientIP string, userAgent string) string {
-	identity := ResolveCyberSessionIdentity(apiKeyID, c, body)
-	if identity.Resolved() {
-		return s.FindCyberSessionBlockedForIdentity(ctx, identity)
-	}
 	enabled, _ := s.CyberSessionBlockRuntime(ctx)
 	if !enabled || apiKeyID <= 0 {
 		return ""
 	}
-	store := s.cyberSessionBlockStore()
+	return findCyberSessionBlockedForRequest(ctx, s.cyberSessionBlockStore(), apiKeyID, c, body, clientIP, userAgent)
+}
+
+func findCyberSessionBlockedForRequest(ctx context.Context, store CyberSessionBlockStore, apiKeyID int64, c *gin.Context, body []byte, clientIP, userAgent string) string {
 	if store == nil {
 		return ""
+	}
+	if identity := ResolveCyberSessionIdentity(apiKeyID, c, body); identity.Resolved() {
+		return findCyberSessionBlockedForIdentity(ctx, store, identity)
 	}
 	lengths, err := store.CyberSessionTranscriptLengths(ctx, apiKeyID, CyberSessionScopeKey(apiKeyID, clientIP, userAgent))
 	if err != nil {
@@ -210,18 +217,68 @@ func (s *OpenAIGatewayService) FindCyberSessionBlockedForIdentity(ctx context.Co
 	if !enabled {
 		return ""
 	}
-	keys := identity.LookupKeys
-	if len(keys) == 0 {
+	return findCyberSessionBlockedForIdentity(ctx, s.cyberSessionBlockStore(), identity)
+}
+
+func findCyberSessionBlockedForIdentity(ctx context.Context, store CyberSessionBlockStore, identity CyberSessionIdentityResolution) string {
+	if store == nil || len(identity.LookupKeys) == 0 {
 		return ""
 	}
-	store := s.cyberSessionBlockStore()
-	if store == nil {
-		return ""
-	}
-	matched, err := store.FindCyberSessionBlocked(ctx, keys)
+	matched, err := store.FindCyberSessionBlocked(ctx, identity.LookupKeys)
 	if err != nil {
 		logger.LegacyPrintf("service.openai_gateway", "cyber explicit session read failed: err=%v", err)
 		return ""
 	}
 	return matched
+}
+
+func (s *GatewayService) cyberSessionBlockStore() CyberSessionBlockStore {
+	if s == nil || s.cache == nil {
+		return nil
+	}
+	store, ok := s.cache.(CyberSessionBlockStore)
+	if !ok {
+		return nil
+	}
+	return store
+}
+
+// CyberSessionBlockRuntime returns (enabled, ttl) for Anthropic/generic gateway paths.
+func (s *GatewayService) CyberSessionBlockRuntime(ctx context.Context) (bool, time.Duration) {
+	if s == nil || s.settingService == nil {
+		return false, time.Hour
+	}
+	return s.settingService.GetCyberSessionBlockRuntime(ctx)
+}
+
+// CyberPolicyLogOnly reports whether the API key owner is on the cyber/safeguard allowlist.
+func (s *GatewayService) CyberPolicyLogOnly(ctx context.Context, apiKey *APIKey) bool {
+	return s != nil && apiKey != nil && s.settingService != nil && s.settingService.IsCyberPolicyUserAllowlisted(ctx, apiKey.UserID)
+}
+
+// MarkCyberSessionBlocked writes a blocked session entry from Anthropic/generic gateway paths.
+func (s *GatewayService) MarkCyberSessionBlocked(ctx context.Context, block CyberSessionBlock) {
+	if s == nil || len(block.Keys) == 0 {
+		return
+	}
+	enabled, ttl := s.CyberSessionBlockRuntime(ctx)
+	if !enabled {
+		return
+	}
+	store := s.cyberSessionBlockStore()
+	if store == nil {
+		return
+	}
+	if err := store.SetCyberSessionBlocked(ctx, block, ttl); err != nil {
+		logger.LegacyPrintf("service.gateway", "cyber session block write failed: err=%v", err)
+	}
+}
+
+// FindCyberSessionBlockedForRequest checks whether the session is locally blocked on Anthropic/generic gateway paths.
+func (s *GatewayService) FindCyberSessionBlockedForRequest(ctx context.Context, apiKeyID int64, c *gin.Context, body []byte, clientIP, userAgent string) string {
+	enabled, _ := s.CyberSessionBlockRuntime(ctx)
+	if !enabled || apiKeyID <= 0 {
+		return ""
+	}
+	return findCyberSessionBlockedForRequest(ctx, s.cyberSessionBlockStore(), apiKeyID, c, body, clientIP, userAgent)
 }

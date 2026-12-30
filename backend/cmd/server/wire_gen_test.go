@@ -53,7 +53,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 	schedulerSnapshotSvc := service.NewSchedulerSnapshotService(nil, nil, nil, nil, cfg)
 	opsSystemLogSinkSvc := service.NewOpsSystemLogSink(nil)
 
-	cleanup := provideCleanup(
+	lifecycle := provideAppLifecycle(
 		nil, // default/full runtime configuration
 		nil, // request capture manager
 		nil, // entClient
@@ -118,6 +118,7 @@ func TestProvideCleanup_WithMinimalDependencies_NoPanic(t *testing.T) {
 	)
 
 	require.NotPanics(t, func() {
-		cleanup()
+		lifecycle.Cleanup()
+		lifecycle.Cleanup() // idempotent across drain + final cleanup
 	})
 }
