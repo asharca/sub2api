@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -446,9 +447,11 @@ func standaloneArchiveName(version string) string {
 	return "sub2api_" + version + "_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz"
 }
 
-// The standalone channel starts at v1.0.0 and publishes only full vMAJOR.MINOR.PATCH tags.
+// Keep historical v1 releases available for rollback across the CalVer transition.
+var standaloneTag = regexp.MustCompile(`^v(1\.(0|[1-9][0-9]*)|[1-9][0-9]{3}\.([1-9]|1[0-2]))\.(0|[1-9][0-9]*)$`)
+
 func isStandaloneTag(tag string) bool {
-	return semver.Canonical(tag) == tag && semver.Prerelease(tag) == "" && semver.Compare(tag, "v1.0.0") >= 0
+	return standaloneTag.MatchString(tag)
 }
 
 // IsInstallableStandaloneRelease reports whether this stable release can be verified and installed locally.

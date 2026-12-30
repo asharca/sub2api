@@ -403,12 +403,12 @@ func TestGitHubReleaseClientStandaloneSelection(t *testing.T) {
 			{Name: "checksums.txt", BrowserDownloadURL: base + "checksums.txt", Size: 100},
 		}}
 	}
-	draft, prerelease := release("v3.0.0", branch), release("v2.0.0", branch)
+	draft, prerelease := release("v2027.1.0", branch), release("v2026.12.1", branch)
 	draft.Draft, prerelease.Prerelease = true, true
 	pages := map[string][]*service.GitHubRelease{
-		"1": {nil, release("v9.9.9", "main"), release("v0.1.148-asharca.2", branch), release("v0.99.0", branch), draft},
-		"2": {release("v1.0.9", branch), release("v2.0.0-rc.1", branch), prerelease, {TagName: "v3.0.0", TargetCommitish: branch}},
-		"3": {release("v1.0.10", branch)},
+		"1": {nil, release("v2027.2.0", "main"), release("v0.1.148-asharca.2", branch), release("v0.99.0", branch), release("v2026.13.0", branch), draft},
+		"2": {release("v1.3.0", branch), release("v2026.12.1-rc.1", branch), prerelease, {TagName: "v2027.1.0", TargetCommitish: branch}},
+		"3": {release("v2026.12.0", branch)},
 	}
 	c := newTestGitHubReleaseClient()
 	c.httpClient.Transport = githubReleaseRoundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -427,12 +427,12 @@ func TestGitHubReleaseClientStandaloneSelection(t *testing.T) {
 	ctx := context.Background()
 	latest, err := c.FetchLatestRelease(ctx, "test/repo", branch)
 	require.NoError(t, err)
-	require.Equal(t, "v1.0.10", latest.TagName)
+	require.Equal(t, "v2026.12.0", latest.TagName)
 	recent, err := c.FetchRecentReleases(ctx, "test/repo", branch, 15)
 	require.NoError(t, err)
 	require.Len(t, recent, 2)
-	require.Equal(t, "v1.0.9", recent[0].TagName)
-	require.Equal(t, "v1.0.10", recent[1].TagName)
+	require.Equal(t, "v1.3.0", recent[0].TagName)
+	require.Equal(t, "v2026.12.0", recent[1].TagName)
 	// No eligible build must not fall back to another branch or /latest.
 	latest, err = c.FetchLatestRelease(ctx, "test/repo", "absent")
 	require.NoError(t, err)

@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-REPO = 'ranxi2001/sub2api'
+REPO = 'asharca/sub2api'
 IMAGE = 'ghcr.io/' + REPO
 VERSION = re.compile(r'^v[0-9]+[.][0-9]+[.][0-9]+$')
 SHA = re.compile(r'^[0-9a-f]{40}$')
@@ -55,7 +55,7 @@ def api(path):
 
 def resolve_release(version):
     if version != 'latest' and not VERSION.fullmatch(version):
-        raise ValueError('Use latest or a stable tag such as v2.9.6')
+        raise ValueError('Use latest or a stable tag such as v2026.12.0')
     release = api('releases/latest' if version == 'latest' else 'releases/tags/' + version)
     tag = release['tag_name']
     if release['draft'] or release['prerelease'] or not VERSION.fullmatch(tag):

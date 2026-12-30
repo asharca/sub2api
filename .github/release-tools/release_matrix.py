@@ -16,7 +16,7 @@ import yaml
 STANDALONE_CONFIG = Path('.goreleaser.standalone.yaml')
 RELEASE_BRANCH = 'release/standalone'
 VERSION_FILE = Path('backend/cmd/server/VERSION')
-VERSION_RE = re.compile(r'[1-9][0-9]*\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)')
+VERSION_RE = re.compile(r'[1-9][0-9]{3}\.(?:[1-9]|1[0-2])\.(?:0|[1-9][0-9]*)')
 
 
 def config():
@@ -44,7 +44,7 @@ def plan(args):
     sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
     version = VERSION_FILE.read_text().strip()
     if not VERSION_RE.fullmatch(version):
-        raise ValueError('VERSION must be a stable standalone version (1.0.0 or later)')
+        raise ValueError('VERSION must be a CalVer version (YYYY.MM.MICRO, unpadded month 1-12 and sequence starting at 0)')
     tag = 'v' + version
     if not args.dry_run:
         if args.ref != tag:

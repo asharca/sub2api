@@ -24,7 +24,7 @@ services:
   # Sub2API Application
   # ===========================================================================
   sub2api:
-    image: ghcr.io/ranxi2001/sub2api:latest
+    image: ghcr.io/asharca/sub2api:${SUB2API_IMAGE_TAG:-2026.12.0}
     container_name: sub2api
     restart: unless-stopped
     security_opt:

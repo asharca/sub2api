@@ -12,12 +12,12 @@ Sub2API 是一个自托管 AI API 网关：管理员接入上游账号并分配 
 
 ## 安装与升级
 
-本版从 **`v1.0.0`** 起独立编号。可下载版本以本仓库的 [GitHub Releases](https://github.com/asharca/sub2api/releases) 为准。
+本版采用 [CalVer](https://calver.org/overview_zhcn.html) 独立编号。`v2026.12.0` 表示 2026 年 12 月的首个版本（UTC）。月份不补零，同月后续版本依次为 `v2026.12.1`、`v2026.12.2`，换月从 `0` 重新计数。可下载版本以本仓库的 [GitHub Releases](https://github.com/asharca/sub2api/releases) 为准。
 
 | 部署方式 | 操作 |
 | --- | --- |
 | Linux amd64 二进制 | 从目标 Release 下载归档，用同页 `checksums.txt` 校验后安装。安装脚本和替换步骤见[新人入门](docs/新人入门.md)。 |
-| Docker Compose | 使用本分支的 [Compose 文件](deploy/docker-compose.yml)。镜像标签不带 `v`：例如 `v1.0.0` 发布后，对应 `ghcr.io/asharca/sub2api:1.0.0`。可通过 `SUB2API_IMAGE_TAG` 指定已发布版本。 |
+| Docker Compose | 使用本分支的 [Compose 文件](deploy/docker-compose.yml)。镜像标签不带 `v`：例如 `v2026.12.0` 发布后，对应 `ghcr.io/asharca/sub2api:2026.12.0`。可通过 `SUB2API_IMAGE_TAG` 指定已发布版本。 |
 | 从 `-asharca.N` 旧版迁移 | 旧更新器不识别新标签。先备份 PostgreSQL、配置和数据目录，再手动替换二进制或更新镜像并重建容器。启动后核对版本、账号和历史会话；仅回退二进制不会撤销数据库迁移。 |
 
 ## 维护与反馈

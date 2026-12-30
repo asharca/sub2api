@@ -84,7 +84,12 @@ func TestUpdateServiceCheckUpdateStandalone(t *testing.T) {
 		{"v1.0.0-rc.1", "v1.0.0", true},
 		{"1.0.9", "v1.0.10", true},
 		{"v1.0.0", "v1.0.0", false},
-		{"2.0.0", "v1.9.9", false},
+		{"2026.12.0", "v1.9.9", false},
+		{"1.3.0", "v2026.12.0", true},
+		{"2026.9.12", "v2026.10.0", true},
+		{"2026.12.9", "v2026.12.10", true},
+		{"2026.12.10", "v2027.1.0", true},
+		{"2027.1.0", "v2026.12.10", false},
 	} {
 		t.Run(tt.current+"_to_"+tt.tag, func(t *testing.T) {
 			client := &updateServiceGitHubClientStub{release: standaloneTestRelease(tt.tag)}
@@ -113,20 +118,22 @@ func TestUpdateServiceCheckUpdateStandalone(t *testing.T) {
 }
 
 func TestUpdateServiceSkipsIneligibleReleases(t *testing.T) {
-	draft, prerelease := standaloneTestRelease("v2.0.0"), standaloneTestRelease("v2.0.0")
+	draft, prerelease := standaloneTestRelease("v2026.12.0"), standaloneTestRelease("v2026.12.0")
 	draft.Draft, prerelease.Prerelease = true, true
-	wrongPlatform, badURL := standaloneTestRelease("v2.0.0"), standaloneTestRelease("v2.0.0")
+	wrongPlatform, badURL := standaloneTestRelease("v2026.12.0"), standaloneTestRelease("v2026.12.0")
 	wrongPlatform.Assets[0].Name += ".sig"
 	badURL.Assets[0].BrowserDownloadURL = "https://example.com/file.tar.gz"
-	noArchive, noChecksum := standaloneTestRelease("v2.0.0"), standaloneTestRelease("v2.0.0")
+	noArchive, noChecksum := standaloneTestRelease("v2026.12.0"), standaloneTestRelease("v2026.12.0")
 	noArchive.Assets = noArchive.Assets[1:]
 	noChecksum.Assets = noChecksum.Assets[:1]
-	empty, oversized := standaloneTestRelease("v2.0.0"), standaloneTestRelease("v2.0.0")
+	empty, oversized := standaloneTestRelease("v2026.12.0"), standaloneTestRelease("v2026.12.0")
 	empty.Assets[0].Size, oversized.Assets[0].Size = 0, maxDownloadSize+1
 	for name, r := range map[string]*GitHubRelease{
 		"nil": nil, "legacy": standaloneTestRelease("v0.1.144-asharca.2"), "before baseline": standaloneTestRelease("v0.99.99"),
-		"unflagged rc": standaloneTestRelease("v1.2.0-rc.1"), "short tag": standaloneTestRelease("v2.0"),
-		"metadata": standaloneTestRelease("v2.0.0+test"), "no prefix": standaloneTestRelease("2.0.0"),
+		"unflagged rc": standaloneTestRelease("v1.2.0-rc.1"), "short tag": standaloneTestRelease("v2026.12"),
+		"metadata": standaloneTestRelease("v2026.12.0+test"), "no prefix": standaloneTestRelease("2026.12.0"),
+		"month zero": standaloneTestRelease("v2026.0.0"), "month overflow": standaloneTestRelease("v2026.13.0"),
+		"padded month": standaloneTestRelease("v2026.01.0"), "padded sequence": standaloneTestRelease("v2026.1.01"),
 		"draft": draft, "prerelease": prerelease, "unusable archive": wrongPlatform,
 		"untrusted URL": badURL, "missing archive": noArchive, "missing checksum": noChecksum,
 		"empty archive": empty, "oversized archive": oversized,
@@ -141,7 +148,7 @@ func TestUpdateServiceSkipsIneligibleReleases(t *testing.T) {
 			require.Nil(t, info.ReleaseInfo)
 			require.ErrorIs(t, svc.PerformUpdate(context.Background()), ErrNoUpdateAvailable)
 			// Also ineligible for rollback even when strictly older than current.
-			svc.currentVersion = "3.0.0"
+			svc.currentVersion = "2027.1.0"
 			versions, err := svc.ListRollbackVersions(context.Background())
 			require.NoError(t, err)
 			require.Empty(t, versions)

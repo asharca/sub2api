@@ -28,23 +28,23 @@ class ReleaseMatrixTest(unittest.TestCase):
         self.addCleanup(os.chdir, self.previous)
         shutil.copyfile(ROOT / release.STANDALONE_CONFIG, release.STANDALONE_CONFIG)
         Path('backend/cmd/server').mkdir(parents=True)
-        release.VERSION_FILE.write_text('1.0.0\n')
+        release.VERSION_FILE.write_text('2026.12.0\n')
 
     def fixture_artifacts(self):
         directory = Path('release-input')
         directory.mkdir()
         target, = release.targets()
-        name = release.archive_name('1.0.0', target)
+        name = release.archive_name('2026.12.0', target)
         archive = directory / name
         with tarfile.open(archive, 'w:gz') as out:
             info = tarfile.TarInfo('sub2api')
             info.size = 7
             info.mode = 0o755
             out.addfile(info, io.BytesIO(b'fixture'))
-        metadata = {'version': '1.0.0', 'sha': 'a' * 40, 'target': target,
+        metadata = {'version': '2026.12.0', 'sha': 'a' * 40, 'target': target,
                     'archive': name, 'sha256': release.sha256(archive)}
         (directory / 'manifest-linux-amd64.json').write_text(json.dumps(metadata))
-        return argparse.Namespace(input='release-input', version='1.0.0', sha='a' * 40, output='contexts')
+        return argparse.Namespace(input='release-input', version='2026.12.0', sha='a' * 40, output='contexts')
 
     def git(self, *args):
         return subprocess.check_output(['git', *args], text=True, stderr=subprocess.PIPE).strip()
@@ -61,19 +61,19 @@ class ReleaseMatrixTest(unittest.TestCase):
 
     def test_annotated_standalone_tag_resolves_source_branch_and_artifact(self):
         sha = self.fixture_git()
-        self.git('tag', '-a', 'v1.0.0', '-m', 'standalone release')
+        self.git('tag', '-a', 'v2026.12.0', '-m', 'standalone release')
         with patch.dict(os.environ, {'GITHUB_OUTPUT': 'outputs', 'GITHUB_REPOSITORY_OWNER': 'ExampleOwner'}):
-            release.plan(argparse.Namespace(ref='v1.0.0', dry_run=False))
+            release.plan(argparse.Namespace(ref='v2026.12.0', dry_run=False))
         output = dict(line.split('=', 1) for line in Path('outputs').read_text().splitlines())
         self.assertEqual(output['sha'], sha)
-        self.assertEqual(output['tag'], 'v1.0.0')
-        self.assertEqual(output['version'], '1.0.0')
+        self.assertEqual(output['tag'], 'v2026.12.0')
+        self.assertEqual(output['version'], '2026.12.0')
         self.assertEqual(output['owner_lower'], 'exampleowner')
         self.assertEqual(output['target_branch'], 'release/standalone')
         self.assertEqual(output['dry_run'], 'false')
         target, = json.loads(output['matrix'])['include']
         self.assertEqual(target, {'goos': 'linux', 'goarch': 'amd64'})
-        self.assertEqual(release.archive_name(output['version'], target), 'sub2api_1.0.0_linux_amd64.tar.gz')
+        self.assertEqual(release.archive_name(output['version'], target), 'sub2api_2026.12.0_linux_amd64.tar.gz')
         self.assertEqual(self.git('status', '--porcelain', '--', str(release.VERSION_FILE)), '')
 
     def test_leaf_keeps_packaging_and_selects_only_one_target(self):
@@ -148,20 +148,27 @@ class ReleaseMatrixTest(unittest.TestCase):
 
     def test_plan_rejects_wrong_ref_and_legacy_versions(self):
         self.fixture_git()
-        for ref in ('main', 'v1.0.1'):
+        for ref in ('main', 'v2026.12.1'):
             with self.subTest(ref=ref), self.assertRaisesRegex(ValueError, 'matching VERSION'):
                 release.plan(argparse.Namespace(ref=ref, dry_run=False))
-        for version in ('0.2.23', '0.2.23-asharca.1', '1.0.0-rc.1', '1.00.0'):
-            with self.subTest(version=version), self.assertRaisesRegex(ValueError, 'stable standalone version'):
+        for version in ('0.2.23', '0.2.23-asharca.1', '1.3.0', '2026.12.0-rc.1', '2026.12.0+build',
+                        '2026.0.0', '2026.13.0', '2027.01.0', '2027.1.00', '2027.1.-1', '26.1.0'):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, 'CalVer version'):
                 release.VERSION_FILE.write_text(version + '\n')
                 release.plan(argparse.Namespace(ref='v' + version, dry_run=False))
+
+    def test_calver_month_rollover_and_sequence(self):
+        target, = release.targets()
+        for version in ('2026.12.10', '2027.1.0', '2027.9.1', '2027.10.0'):
+            with self.subTest(version=version):
+                self.assertEqual(release.archive_name(version, target), f'sub2api_{version}_linux_amd64.tar.gz')
 
     def test_plan_rejects_tag_not_on_fork_release_branch(self):
         self.fixture_git()
         self.git('switch', '-c', 'feat/conversation-storage')
         self.git('commit', '--allow-empty', '-m', 'upstream sync branch only')
-        self.git('tag', 'v1.0.0')
-        args = argparse.Namespace(ref='v1.0.0', dry_run=False)
+        self.git('tag', 'v2026.12.0')
+        args = argparse.Namespace(ref='v2026.12.0', dry_run=False)
         with self.assertRaisesRegex(ValueError, 'not on origin/release/standalone'):
             release.plan(args)
         self.git('switch', release.RELEASE_BRANCH)
@@ -174,7 +181,7 @@ class ReleaseMatrixTest(unittest.TestCase):
             release.plan(argparse.Namespace(ref='release/standalone', dry_run=True))
         output = dict(line.split('=', 1) for line in Path('outputs').read_text().splitlines())
         self.assertEqual(output['dry_run'], 'true')
-        self.assertEqual(output['tag'], 'v1.0.0')
+        self.assertEqual(output['tag'], 'v2026.12.0')
         self.assertEqual(json.loads(output['matrix'])['include'], [{'goos': 'linux', 'goarch': 'amd64'}])
 
     def test_standalone_image_tags_and_dry_run(self):
@@ -188,7 +195,7 @@ class ReleaseMatrixTest(unittest.TestCase):
                 log_path = Path(f'docker-{dry_run}.log').resolve()
                 env = {**os.environ, 'PATH': str(fake_bin.resolve()) + os.pathsep + os.environ['PATH'],
                        'DOCKER_LOG': str(log_path), 'RUNNER_TEMP': self.temp.name,
-                       'RELEASE_VERSION': '1.0.0', 'RELEASE_SHA': 'a' * 40,
+                       'RELEASE_VERSION': '2026.12.0', 'RELEASE_SHA': 'a' * 40,
                        'GITHUB_REPOSITORY': 'ExampleOwner/sub2api',
                        'DRY_RUN': str(dry_run).lower(), 'DOCKERHUB_USERNAME': 'fixturehub'}
                 subprocess.run(['bash', str(ROOT / '.github/release-tools/release-images.sh')], env=env, check=True)
@@ -199,7 +206,7 @@ class ReleaseMatrixTest(unittest.TestCase):
                 self.assertNotIn('fixturehub', log)
                 self.assertNotIn('imagetools', log)
                 tags = [part.split()[0] for part in log.split('--tag ')[1:]]
-                self.assertEqual(tags, ['ghcr.io/exampleowner/sub2api:1.0.0-amd64', 'ghcr.io/exampleowner/sub2api:1.0.0'])
+                self.assertEqual(tags, ['ghcr.io/exampleowner/sub2api:2026.12.0-amd64', 'ghcr.io/exampleowner/sub2api:2026.12.0'])
                 self.assertEqual('--push' in log, not dry_run)
                 self.assertEqual('type=oci' in log, dry_run)
 

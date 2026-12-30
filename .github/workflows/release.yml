@@ -3,11 +3,11 @@ name: Release
 on:
   push:
     tags:
-      - 'v[1-9]*.*.*'
+      - 'v[1-9][0-9][0-9][0-9].*.*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Standalone release tag (or a branch/ref for dry run)'
+        description: 'CalVer tag vYYYY.MM.MICRO (or a branch/ref for dry run)'
         required: true
         type: string
       notify_release:
